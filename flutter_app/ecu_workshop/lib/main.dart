@@ -43,8 +43,8 @@ class EcuproApp extends StatelessWidget {
           brightness: Brightness.light,
         ),
         textTheme: Theme.of(context).textTheme.apply(
-              bodyColor: const Color(0xFF30343B),
-              displayColor: const Color(0xFF30343B),
+              bodyColor: const Color(0xFF202631),
+              displayColor: const Color(0xFF202631),
             ),
       ),
       home: const EcuproShell(),
@@ -406,7 +406,7 @@ class HomePage extends StatelessWidget {
           final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
           // Two columns on normal phones. Large accessibility text or very
           // narrow windows get one column rather than crushed descriptions.
-          final columns = contentWidth >= 280 && textScale <= 1.3 ? 2 : 1;
+          final columns = contentWidth >= 310 && textScale <= 1.25 ? 2 : 1;
           return SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(inset, 16, inset, 24),
             child: Center(
@@ -423,13 +423,13 @@ class HomePage extends StatelessWidget {
                       ],
                     )),
                     const SizedBox(height: 3),
-                    const Text('SMART DIAGNOSTIC TOOL', style: TextStyle(fontSize: 10, letterSpacing: 2.1, color: Color(0xFF6C7078))),
+                    const Text('SMART DIAGNOSTIC TOOL', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, letterSpacing: 1.8, color: Color(0xFF4B5563))),
                     const SizedBox(height: 18),
                     _StatusBanner(connected: connected, busy: busy, version: (device['version'] ?? '').toString()),
                     const SizedBox(height: 20),
                     const Text('TOOLS', style: TextStyle(color: Color(0xFF208F91), fontWeight: FontWeight.w800, letterSpacing: 2.5, fontSize: 14)),
                     const SizedBox(height: 2),
-                    const Text('Pilih fungsi yang ingin digunakan', style: TextStyle(color: Color(0xFF59606B), fontSize: 12)),
+                    const Text('Pilih fungsi yang ingin digunakan', style: TextStyle(color: Color(0xFF374151), fontSize: 13, fontWeight: FontWeight.w500)),
                     const SizedBox(height: 12),
                     for (var i = 0; i < cards.length; i += columns) ...[
                       // Only the six small home cards use intrinsic height.
@@ -491,10 +491,10 @@ class _StatusBanner extends StatelessWidget {
             children: [
               Text(connected ? 'INTERFACE SIAP' : 'INTERFACE STANDBY', style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w800, letterSpacing: .5)),
               const SizedBox(height: 4),
-              Text(connected ? 'Perangkat terhubung otomatis' : busy ? 'Menghubungkan perangkat...' : 'Menunggu perangkat menyala', style: const TextStyle(fontSize: 12, height: 1.3, color: Color(0xFF434954))),
+              Text(connected ? 'Perangkat terhubung otomatis' : busy ? 'Menghubungkan perangkat...' : 'Menunggu perangkat menyala', style: const TextStyle(fontSize: 13, height: 1.3, fontWeight: FontWeight.w500, color: Color(0xFF283342))),
               if (connected && version.isNotEmpty) ...[
                 const SizedBox(height: 4),
-                Text('Firmware $version', style: const TextStyle(fontSize: 10, color: Color(0xFF626A72))),
+                Text('Firmware $version', style: const TextStyle(fontSize: 12, color: Color(0xFF46515F))),
               ],
               if (!connected && busy) ...[
                 const SizedBox(height: 7),
@@ -533,7 +533,7 @@ class HomeFeatureCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, letterSpacing: .15, fontWeight: FontWeight.w800, color: Color(0xFF262B34))),
+                Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, letterSpacing: .2, fontWeight: FontWeight.w700, color: Color(0xFF262B34))),
                 const SizedBox(height: 10),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
@@ -543,7 +543,7 @@ class HomeFeatureCard extends StatelessWidget {
                     Flexible(
                       flex: 1,
                       child: Container(
-                        constraints: const BoxConstraints(maxWidth: 58),
+                        constraints: const BoxConstraints(maxWidth: 46),
                         width: double.infinity,
                         child: AspectRatio(
                           aspectRatio: 1,
@@ -555,14 +555,14 @@ class HomeFeatureCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Expanded(flex: 2, child: Text(subtitle, style: TextStyle(fontSize: 11.5, height: 1.25, color: enabled ? const Color(0xFF434954) : const Color(0xFF747982)))),
+                    Expanded(flex: 2, child: Text(subtitle, style: TextStyle(fontSize: 12.5, height: 1.25, fontWeight: FontWeight.w500, color: enabled ? const Color(0xFF283342) : const Color(0xFF566170)))),
                   ],
                 ),
                 const SizedBox(height: 9),
                 Row(children: [
                   Container(width: 20, height: 3, decoration: BoxDecoration(color: accent.withOpacity(enabled ? 1 : .45), borderRadius: BorderRadius.circular(8))),
                   const SizedBox(width: 5),
-                  Expanded(child: enabled ? const SizedBox.shrink() : const Text('Segera hadir', textAlign: TextAlign.end, style: TextStyle(fontSize: 9, color: Color(0xFF747982)))),
+                  Expanded(child: enabled ? const SizedBox.shrink() : const Text('Segera hadir', textAlign: TextAlign.end, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: Color(0xFF566170)))),
                   if (enabled) Icon(Icons.chevron_right_rounded, color: accent, size: 18),
                 ]),
               ],
@@ -596,8 +596,7 @@ class DiagnosticMenuPage extends StatelessWidget {
           style: TextStyle(
             color: Color(0xFFE84744),
             letterSpacing: 2,
-            fontFamily: 'monospace',
-            fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w800,
           ),
         ),
       ),
@@ -607,7 +606,7 @@ class DiagnosticMenuPage extends StatelessWidget {
           BrandCard(
             title: 'HONDA',
             subtitle: 'Diagnostic ECU Honda',
-            accent: const Color(0xFFF27882),
+            accent: const Color(0xFFB72D43),
             background: const Color(0xFFFFF0F2),
             logoText: 'HONDA',
             onTap: onOpenHonda,
@@ -616,7 +615,7 @@ class DiagnosticMenuPage extends StatelessWidget {
           const BrandCard(
             title: 'YAMAHA',
             subtitle: 'Diagnostic ECU Yamaha',
-            accent: Color(0xFF6FA3F7),
+            accent: Color(0xFF245DA6),
             background: Color(0xFFF1F6FF),
             logoText: 'YAMAHA',
             enabled: false,
@@ -681,7 +680,7 @@ class BrandCard extends StatelessWidget {
                   style: TextStyle(
                     color: accent,
                     fontWeight: FontWeight.w900,
-                    fontSize: 10,
+                    fontSize: 12,
                   ),
                 )),
               ),
@@ -695,8 +694,7 @@ class BrandCard extends StatelessWidget {
                     title,
                     style: TextStyle(
                       color: accent,
-                      fontFamily: 'monospace',
-                      fontWeight: FontWeight.w800,
+                                            fontWeight: FontWeight.w800,
                       letterSpacing: 2.5,
                       fontSize: 18,
                     ),
@@ -707,9 +705,8 @@ class BrandCard extends StatelessWidget {
                     style: TextStyle(
                       color: enabled
                           ? const Color(0xFF454B56)
-                          : const Color(0xFF9BA0A8),
-                      fontFamily: 'monospace',
-                      fontSize: 12,
+                          : const Color(0xFF596373),
+                                            fontSize: 12,
                     ),
                   ),
                   if (!enabled)
@@ -718,7 +715,7 @@ class BrandCard extends StatelessWidget {
                       child: Text(
                         'Next fitur',
                         style:
-                            TextStyle(fontSize: 11, color: Color(0xFF9AA0A8)),
+                            TextStyle(fontSize: 11, color: Color(0xFF596373)),
                       ),
                     ),
                 ],
@@ -774,7 +771,7 @@ class HondaDiagnosticPage extends StatelessWidget {
           _InfoPanel(
             title: connected ? 'INTERFACE TERHUBUNG' : 'INTERFACE OFFLINE',
             subtitle: status,
-            accent: connected ? const Color(0xFF37C8C5) : const Color(0xFFF3A84C),
+            accent: connected ? const Color(0xFF147D70) : const Color(0xFF996012),
           ),
           const SizedBox(height: 16),
           _CardPanel(
@@ -785,7 +782,7 @@ class HondaDiagnosticPage extends StatelessWidget {
               'ECM ID: ${ecu['rawId'] ?? '—'}\n'
               'Flash Driver: ${ecu['flashDriver'] ?? '—'}\n'
               'Size: ${ecu['sizeKB'] ?? '—'} KB',
-              style: const TextStyle(fontFamily: 'monospace', height: 1.45),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, height: 1.45),
             ),
           ),
           const SizedBox(height: 16),
@@ -819,7 +816,7 @@ class HondaDiagnosticPage extends StatelessWidget {
           _CardPanel(
             title: 'DTC',
             child: dtcs.isEmpty
-                ? const Text('Belum ada data DTC', style: TextStyle(fontFamily: 'monospace'))
+                ? const Text('Belum ada data DTC', style: TextStyle(fontWeight: FontWeight.w500))
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -828,7 +825,7 @@ class HondaDiagnosticPage extends StatelessWidget {
                           padding: const EdgeInsets.only(bottom: 6),
                           child: Text(
                             '${d['code'] ?? 'DTC'} - ${d['desc'] ?? d['description'] ?? ''}',
-                            style: const TextStyle(fontFamily: 'monospace'),
+                            style: const TextStyle(fontWeight: FontWeight.w500),
                           ),
                         )
                     ],
@@ -864,7 +861,7 @@ class AboutPage extends StatelessWidget {
           _InfoPanel(
             title: connected ? 'DEVICE READY' : 'DEVICE STANDBY',
             subtitle: status,
-            accent: connected ? const Color(0xFF37C8C5) : const Color(0xFFF3A84C),
+            accent: connected ? const Color(0xFF147D70) : const Color(0xFF996012),
           ),
           const SizedBox(height: 16),
           _CardPanel(
@@ -873,7 +870,7 @@ class AboutPage extends StatelessWidget {
               'Nama aplikasi: ECUPRO\n'
               'Koneksi: Otomatis\n'
               'Fitur aktif: Diagnostic, About, PIN ECU',
-              style: TextStyle(fontFamily: 'monospace', height: 1.45),
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, height: 1.45),
             ),
           ),
           const SizedBox(height: 16),
@@ -882,7 +879,7 @@ class AboutPage extends StatelessWidget {
             child: Text(
               'Firmware: ${device['version'] ?? '—'}\n'
               'Connected: ${connected ? 'YES' : 'NO'}',
-              style: const TextStyle(fontFamily: 'monospace', height: 1.45),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, height: 1.45),
             ),
           ),
           const SizedBox(height: 16),
@@ -892,7 +889,7 @@ class AboutPage extends StatelessWidget {
               'Model: ${ecu['model'] ?? '—'}\n'
               'Part: ${ecu['part'] ?? '—'}\n'
               'ECM ID: ${ecu['rawId'] ?? '—'}',
-              style: const TextStyle(fontFamily: 'monospace', height: 1.45),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, height: 1.45),
             ),
           ),
         ],
@@ -936,7 +933,7 @@ class PinEcuPage extends StatelessWidget {
                         Text(honda ? 'Referensi pin ECM Honda' : 'Referensi pin ECU Yamaha', style: _pinBody),
                         const SizedBox(height: 4),
                         Text('${(honda ? _hondaPins : _yamahaPins).length} tipe konektor ${honda ? 'ECM' : 'ECU'} tersedia',
-                            style: _pinBody.copyWith(fontSize: 11, color: const Color(0xFF697383))),
+                            style: _pinBody.copyWith(fontSize: 12, color: const Color(0xFF46515F))),
                         const SizedBox(height: 14),
                         Text('LIHAT REFERENSI  ›', style: _pinCaption.copyWith(color: honda ? _pinHonda : _pinYamaha, fontWeight: FontWeight.w700)),
                       ],
@@ -953,8 +950,8 @@ class PinEcuPage extends StatelessWidget {
 
 const _pinHonda = Color(0xFFCC383C);
 const _pinYamaha = Color(0xFF2566AD);
-const _pinCaption = TextStyle(fontFamily: 'monospace', fontSize: 12, letterSpacing: 1.2, color: Color(0xFF657184));
-const _pinBody = TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.35, color: Color(0xFF454E5C));
+const _pinCaption = TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: .9, color: Color(0xFF46515F));
+const _pinBody = TextStyle(fontSize: 14, fontWeight: FontWeight.w500, height: 1.35, color: Color(0xFF283342));
 const _pinColors = <String, Color>{
   '12V': Color(0xFFE33439),
   '12V B+': Color(0xFFE33439),
@@ -992,10 +989,10 @@ class _PinHeader extends StatelessWidget implements PreferredSizeWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w800, fontSize: 19, letterSpacing: 1.7)),
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19, letterSpacing: 1.7)),
         const SizedBox(height: 3),
         const Text('REFERENSI KONEKTOR', maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontFamily: 'monospace', color: Color(0xFFB2BDCF), fontSize: 10, letterSpacing: 1)),
+          style: TextStyle(color: Color(0xFFD1D9E6), fontSize: 11, fontWeight: FontWeight.w500, letterSpacing: .8)),
       ],
     ),
   );
@@ -1067,7 +1064,7 @@ class _PinBrandPage extends StatelessWidget {
               const SizedBox(height: 12),
               const Divider(height: 1),
               const SizedBox(height: 10),
-              const Text('Referensi dari APK sumber, belum diverifikasi dengan manual servis. Pastikan part number dan sisi pandang konektor sebelum menyambungkan kabel atau memberi 12V.', style: TextStyle(fontSize: 11, height: 1.4, color: Color(0xFF657184))),
+              const Text('Cocokkan kode ECU, orientasi konektor dan pin dengan manual servis sebelum memberi tegangan 12V. Referensi belum diverifikasi.', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, height: 1.4, color: Color(0xFF46515F))),
             ]),
           ));
         },
@@ -1087,7 +1084,7 @@ class _PinLegend extends StatelessWidget {
       Container(width: pin == null ? 20 : 9, height: pin == null ? 4 : 9,
         decoration: BoxDecoration(color: _pinColors[role], borderRadius: BorderRadius.circular(3))),
       const SizedBox(width: 5),
-      Text(pin == null ? role.toUpperCase() : '$role: $pin', style: _pinBody.copyWith(fontSize: 11)),
+      Text(pin == null ? role.toUpperCase() : '$role: $pin', style: _pinBody.copyWith(fontSize: 13)),
     ],
   );
 }
@@ -1100,7 +1097,7 @@ class _PinProfileCard extends StatelessWidget {
   Widget build(BuildContext context) => _PinSurface(child: Padding(
     padding: const EdgeInsets.all(15),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(profile.title, style: TextStyle(fontFamily: 'monospace', color: accent, fontSize: 14, letterSpacing: .6, fontWeight: FontWeight.w700, height: 1.35)),
+      Text(profile.title, style: TextStyle(color: accent, fontSize: 15, letterSpacing: .25, fontWeight: FontWeight.w700, height: 1.35)),
       const SizedBox(height: 12),
       const Divider(height: 1),
       const SizedBox(height: 12),
@@ -1120,7 +1117,7 @@ class _PinProfileCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(color: accent.withOpacity(.07), borderRadius: BorderRadius.circular(7)),
-              child: Text(model, style: _pinBody.copyWith(fontSize: 11)),
+              child: Text(model, style: _pinBody.copyWith(fontSize: 13)),
             ),
         ]),
       ],
@@ -1136,13 +1133,13 @@ class _PinConnectorGrid extends StatelessWidget {
     // Keep actual column order. On exceptionally narrow screens, scroll only
     // the connector drawing rather than wrapping or renumbering its pins.
     const gap = 2.0;
-    final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
-    final minCell = (profile.alpha ? 25.0 : 18.0) * scale.clamp(1.0, 1.5);
+    final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+    final minCell = (profile.alpha ? 29.0 : 21.0) * scale.clamp(1.0, 2.0);
     final minWidth = minCell * profile.columns + gap * (profile.columns - 1);
     final scroll = minWidth > constraints.maxWidth;
     final width = scroll ? minWidth : constraints.maxWidth;
     final cell = ((width - gap * (profile.columns - 1)) / profile.columns).clamp(1.0, 44.0).toDouble();
-    final height = cell.clamp(23.0, 39.0).toDouble();
+    final height = cell.clamp(26.0, 44.0).toDouble();
     final rows = <Widget>[];
     for (var start = 1; start <= profile.total; start += profile.columns) {
       final numbers = <int>[
@@ -1162,13 +1159,14 @@ class _PinConnectorGrid extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SingleChildScrollView(scrollDirection: Axis.horizontal, child: grid),
       const SizedBox(height: 6),
-      const Text('Geser diagram ke samping untuk melihat semua pin.', style: TextStyle(fontSize: 10, color: Color(0xFF657184))),
+      const Text('Geser diagram ke samping untuk melihat semua pin.', style: TextStyle(fontSize: 12, color: Color(0xFF46515F))),
     ]);
   });
 
   Widget _pinCell(int n, double width, double height) {
     final color = profile.color(n);
-    final fg = color.computeLuminance() < .43 ? Colors.white : const Color(0xFF252C34);
+    // Select the higher-contrast black/white foreground for every pin.
+    final fg = color.computeLuminance() < .179 ? Colors.white : const Color(0xFF101010);
     final roles = profile.pins.entries.where((e) => e.value.contains(n)).map((e) => e.key).join(', ');
     return Semantics(label: 'Pin ${profile.label(n)}${roles.isEmpty ? '' : ', $roles'}', child: Container(
       width: width, height: height,
@@ -1176,7 +1174,7 @@ class _PinConnectorGrid extends StatelessWidget {
       alignment: Alignment.center,
       padding: const EdgeInsets.all(2),
       child: FittedBox(fit: BoxFit.scaleDown, child: Text(profile.label(n),
-        style: TextStyle(fontFamily: 'monospace', fontSize: 10, fontWeight: FontWeight.w700, color: fg))),
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: fg))),
     ));
   }
 }
@@ -1238,8 +1236,7 @@ class _InfoPanel extends StatelessWidget {
             title,
             style: TextStyle(
               color: accent,
-              fontFamily: 'monospace',
-              fontSize: 18,
+                            fontSize: 18,
               letterSpacing: 2,
               fontWeight: FontWeight.w800,
             ),
@@ -1247,7 +1244,7 @@ class _InfoPanel extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             subtitle,
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
           )
         ],
       ),
@@ -1282,8 +1279,7 @@ class _CardPanel extends StatelessWidget {
           Text(
             title,
             style: const TextStyle(
-              fontFamily: 'monospace',
-              fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w800,
               letterSpacing: 2,
             ),
           ),
@@ -1313,9 +1309,9 @@ class _ValueChip extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 10, color: Color(0xFF70757E))),
+          Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Color(0xFF46515F))),
           const SizedBox(height: 2),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w700)),
+          Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: Color(0xFF172032))),
         ],
       ),
     );
