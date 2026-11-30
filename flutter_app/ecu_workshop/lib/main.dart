@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -42,9 +43,9 @@ class EcuproApp extends StatelessWidget {
           brightness: Brightness.light,
         ),
         textTheme: Theme.of(context).textTheme.apply(
-          bodyColor: const Color(0xFF30343B),
-          displayColor: const Color(0xFF30343B),
-        ),
+              bodyColor: const Color(0xFF30343B),
+              displayColor: const Color(0xFF30343B),
+            ),
       ),
       home: const EcuproShell(),
     );
@@ -59,14 +60,11 @@ class EcuproShell extends StatefulWidget {
 }
 
 class _EcuproShellState extends State<EcuproShell> {
-  final link = BleLink();
-  final updates = ValueNotifier<int>(0);
-  @override
-  void setState(VoidCallback fn) {
-    super.setState(fn);
-    updates.value++;
-  }
 
+  final link = BleLink();
+  final updates = ChangeNotifier();
+  @override
+  void setState(VoidCallback fn) { super.setState(fn); updates.notifyListeners(); }
   final bus = StreamController<Map<String, dynamic>>.broadcast(sync: true);
   final logs = <String>[];
   final dtcs = <Map<String, dynamic>>[];
@@ -79,7 +77,7 @@ class _EcuproShellState extends State<EcuproShell> {
   bool busy = false;
   bool streaming = false;
 
-  String status = 'Menunggu koneksi BLE';
+  String status = 'Menunggu interface';
   Map<String, dynamic> device = {};
   Map<String, dynamic> ecu = {};
   Map<String, dynamic> live = {};
@@ -87,54 +85,57 @@ class _EcuproShellState extends State<EcuproShell> {
   @override
   void initState() {
     super.initState();
-    sub = link.lines.stream.listen((raw) {
-      try {
-        final m = Map<String, dynamic>.from(jsonDecode(raw) as Map);
-        if (!mounted) return;
-        setState(() {
-          switch (m['type']) {
-            case 'device_id':
-              device = m;
-              break;
-            case 'detect_result':
-              ecu = m;
-              break;
-            case 'live_data':
-            case 'diag_sensor':
-              live = m;
-              break;
-            case 'diag_dtc_start':
-              dtcs.clear();
-              break;
-            case 'diag_dtc_item':
-              dtcs.add(m);
-              break;
-            case 'diag_dtc_end':
-              break;
-            case 'transport_closed':
-              connected = false;
-              ecu = {};
-              device = {};
-              streaming = false;
-              live = {};
-              status = 'BLE terputus';
-              break;
+    sub = link.lines.stream.listen(
+      (raw) {
+        try {
+          final m = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+          if (!mounted) return;
+          setState(() {
+            switch (m['type']) {
+              case 'device_id':
+                device = m;
+                break;
+              case 'detect_result':
+                ecu = m;
+                break;
+              case 'live_data':
+              case 'diag_sensor':
+                live = m;
+                break;
+              case 'diag_dtc_start':
+                dtcs.clear();
+                break;
+              case 'diag_dtc_item':
+                dtcs.add(m);
+                break;
+              case 'diag_dtc_end':
+                break;
+              case 'transport_closed':
+                connected = false;
+                ecu = {};
+                device = {};
+                streaming = false;
+                live = {};
+                status = 'Interface terputus';
+                break;
+            }
+            if (ecuDebug &&
+                m['type'] != 'live_data' &&
+                m['type'] != 'diag_sensor') {
+              logs.insert(0, jsonEncode(m));
+              if (logs.length > 200) logs.removeLast();
+            }
+          });
+          bus.add(m);
+          if (m['type'] == 'transport_closed') {
+            scheduleReconnect();
           }
-          if (ecuDebug &&
-              m['type'] != 'live_data' &&
-              m['type'] != 'diag_sensor') {
-            logs.insert(0, jsonEncode(m));
-            if (logs.length > 200) logs.removeLast();
-          }
-        });
-        bus.add(m);
-        if (m['type'] == 'transport_closed') {
-          scheduleReconnect();
+        } catch (e) {
+          debugNote('RX decode: $e');
         }
-      } catch (e) {
-        debugNote('RX decode: $e');
-      }
-    }, onError: (Object e) => debugNote('BLE stream: $e'));
+      },
+      onError: (Object e) => debugNote('BLE stream: $e'),
+    );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -169,19 +170,14 @@ class _EcuproShellState extends State<EcuproShell> {
       await action();
     } catch (e) {
       debugNote('ERR: $e');
-      note(ecuDebug ? 'Gagal: $e' : 'Operasi gagal. Coba lagi.');
+      note('Operasi gagal. Coba lagi.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
 
-  Future<void> send(
-    String name, [
-    Map<String, dynamic> fields = const {},
-  ]) async {
-    await link.send(
-      jsonEncode({'type': 'cmd', 'name': name, ...fields}) + '\n',
-    );
+  Future<void> send(String name, [Map<String, dynamic> fields = const {}]) async {
+    await link.send(jsonEncode({'type': 'cmd', 'name': name, ...fields}) + '\n');
   }
 
   Future<Map<String, dynamic>> ask(
@@ -203,10 +199,7 @@ class _EcuproShellState extends State<EcuproShell> {
       }
     });
     try {
-      final pair = await Future.wait<dynamic>([
-        response.future,
-        send(cmd, fields),
-      ], eagerError: true);
+      final pair = await Future.wait<dynamic>([response.future, send(cmd, fields)], eagerError: true);
       final m = pair[0] as Map<String, dynamic>;
       if (m['type'] != type || m['ok'] == false || m['success'] == false) {
         throw StateError('${m['error'] ?? m['message'] ?? m['type']}');
@@ -236,10 +229,7 @@ class _EcuproShellState extends State<EcuproShell> {
     reconnectTimer?.cancel();
     reconnectTimer = Timer(const Duration(seconds: 4), () async {
       if (!mounted || connected || !autoConnect) return;
-      if (busy) {
-        scheduleReconnect();
-        return;
-      }
+      if (busy) { scheduleReconnect(); return; }
       await runBusy(connectDirect);
       if (!connected) scheduleReconnect();
     });
@@ -252,15 +242,9 @@ class _EcuproShellState extends State<EcuproShell> {
       await link.prepare();
       note('Menghubungkan interface...');
       final id = await identify(BluetoothDevice.fromId(hardcodedBleId));
-      if (!mounted || link.writer == null)
-        throw StateError('Interface offline');
+      if (!mounted || link.writer == null) throw StateError('Interface offline');
       reconnectTimer?.cancel();
-      setState(() {
-        connected = true;
-        device = id;
-        ecu = {};
-        live = {};
-      });
+      setState(() { connected = true; device = id; ecu = {}; live = {}; });
       note('Interface terhubung otomatis');
     } catch (e) {
       await link.close();
@@ -280,11 +264,9 @@ class _EcuproShellState extends State<EcuproShell> {
       await ask('info', 'detect_result', timeout: const Duration(seconds: 20));
       note('INFO selesai');
     } catch (_) {
-      note(
-        connected
-            ? 'ECU tidak merespons, tetapi BLE tetap terhubung'
-            : 'BLE tidak terhubung',
-      );
+      note(connected
+          ? 'ECU tidak merespons. Interface tetap terhubung.'
+          : 'Interface tidak terhubung');
     }
   }
 
@@ -334,56 +316,35 @@ class _EcuproShellState extends State<EcuproShell> {
     return HomePage(
       connected: connected,
       busy: busy,
-      status: status,
       device: device,
       ecu: ecu,
-      onReconnect: () => runBusy(connectDirect),
       openDiagnostic: () {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => AnimatedBuilder(
-              animation: updates,
-              builder: (_, __) => DiagnosticMenuPage(
-                connected: connected,
-                status: status,
-                onOpenHonda: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => AnimatedBuilder(
-                        animation: updates,
-                        builder: (_, __) => HondaDiagnosticPage(
-                          connected: connected,
-                          status: status,
-                          ecu: ecu,
-                          live: live,
-                          dtcs: dtcs,
-                          streaming: streaming,
-                          onInfo: connected && !busy
-                              ? () => runBusy(info)
-                              : null,
-                          onStartLive:
-                              connected &&
-                                  !busy &&
-                                  ecu['success'] == true &&
-                                  !streaming
-                              ? () => runBusy(startLive)
-                              : null,
-                          onStopLive: connected && !busy && streaming
-                              ? () => runBusy(stopLive)
-                              : null,
-                          onReadDtc:
-                              connected && !busy && ecu['success'] == true
-                              ? () => runBusy(readDtc)
-                              : null,
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
+            builder: (_) => AnimatedBuilder(animation: updates, builder: (_, __) => DiagnosticMenuPage(
+              connected: connected,
+              status: status,
+              onOpenHonda: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => AnimatedBuilder(animation: updates, builder: (_, __) => HondaDiagnosticPage(
+                      connected: connected,
+                      status: status,
+                      ecu: ecu,
+                      live: live,
+                      dtcs: dtcs,
+                      streaming: streaming,
+                      onInfo: connected && !busy ? () => runBusy(info) : null,
+                      onStartLive: connected && !busy && ecu['success']==true && !streaming ? () => runBusy(startLive) : null,
+                      onStopLive: connected && !busy && streaming ? () => runBusy(stopLive) : null,
+                      onReadDtc: connected && !busy && ecu['success']==true ? () => runBusy(readDtc) : null,
+                    )),
+                  ),
+                );
+              },
+            )),
           ),
         );
       },
@@ -391,15 +352,12 @@ class _EcuproShellState extends State<EcuproShell> {
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => AnimatedBuilder(
-              animation: updates,
-              builder: (_, __) => AboutPage(
-                connected: connected,
-                status: status,
-                device: device,
-                ecu: ecu,
-              ),
-            ),
+            builder: (_) => AnimatedBuilder(animation: updates, builder: (_, __) => AboutPage(
+              connected: connected,
+              status: status,
+              device: device,
+              ecu: ecu,
+            )),
           ),
         );
       },
@@ -418,314 +376,132 @@ class HomePage extends StatelessWidget {
     super.key,
     required this.connected,
     required this.busy,
-    required this.status,
     required this.device,
     required this.ecu,
-    required this.onReconnect,
     required this.openDiagnostic,
     required this.openAbout,
     required this.openPinEcu,
   });
 
-  final bool connected;
-  final bool busy;
-  final String status;
-  final Map<String, dynamic> device;
-  final Map<String, dynamic> ecu;
-  final VoidCallback onReconnect;
-  final VoidCallback openDiagnostic;
-  final VoidCallback openAbout;
-  final VoidCallback openPinEcu;
+  final bool connected, busy;
+  final Map<String, dynamic> device, ecu;
+  final VoidCallback openDiagnostic, openAbout, openPinEcu;
 
   @override
   Widget build(BuildContext context) {
+    final cards = <Widget>[
+      HomeFeatureCard(title: 'DIAGNOSTIC', subtitle: 'Baca DTC dan monitor sensor', accent: const Color(0xFFCF505F), background: const Color(0xFFFFF1F3), icon: Icons.health_and_safety_outlined, onTap: openDiagnostic),
+      const HomeFeatureCard(title: 'REMAP ECU', subtitle: 'Edit map dan limiter', accent: Color(0xFF7865DA), background: Color(0xFFF4F0FF), icon: Icons.two_wheeler_outlined),
+      const HomeFeatureCard(title: 'UPDATE', subtitle: 'Pembaruan firmware', accent: Color(0xFF4F80D5), background: Color(0xFFF0F5FF), icon: Icons.system_update_alt_outlined),
+      HomeFeatureCard(title: 'ABOUT', subtitle: 'Informasi perangkat', accent: const Color(0xFFBD802C), background: const Color(0xFFFFF7EB), icon: Icons.info_outline, onTap: openAbout),
+      HomeFeatureCard(title: 'PIN ECU', subtitle: 'Referensi pin konektor', accent: const Color(0xFF31975D), background: const Color(0xFFEDFBF2), icon: Icons.electrical_services_outlined, onTap: openPinEcu),
+      const HomeFeatureCard(title: 'IMMO ID', subtitle: 'Immobilizer dan smartkey', accent: Color(0xFF239C9D), background: Color(0xFFECFBFA), icon: Icons.key_outlined),
+    ];
     return Scaffold(
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 22, 24, 32),
-          children: [
-            Row(
-              children: [
-                RichText(
-                  text: const TextSpan(
-                    style: TextStyle(fontFamily: 'monospace'),
-                    children: [
-                      TextSpan(
-                        text: 'ECU',
-                        style: TextStyle(
-                          color: Color(0xFFE84744),
-                          fontSize: 30,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1.2,
+        child: LayoutBuilder(builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final inset = width < 360 ? 12.0 : 16.0;
+          final contentWidth = (width - inset * 2).clamp(0.0, 620.0).toDouble();
+          final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+          // Two columns on normal phones. Large accessibility text or very
+          // narrow windows get one column rather than crushed descriptions.
+          final columns = contentWidth >= 280 && textScale <= 1.3 ? 2 : 1;
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(inset, 16, inset, 24),
+            child: Center(
+              child: SizedBox(
+                width: contentWidth,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text.rich(TextSpan(
+                      style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, letterSpacing: .4),
+                      children: [
+                        TextSpan(text: 'ECU', style: TextStyle(color: Color(0xFFE84744))),
+                        TextSpan(text: 'PRO', style: TextStyle(color: Color(0xFF1D2230))),
+                      ],
+                    )),
+                    const SizedBox(height: 3),
+                    const Text('SMART DIAGNOSTIC TOOL', style: TextStyle(fontSize: 10, letterSpacing: 2.1, color: Color(0xFF6C7078))),
+                    const SizedBox(height: 18),
+                    _StatusBanner(connected: connected, busy: busy, version: (device['version'] ?? '').toString()),
+                    const SizedBox(height: 20),
+                    const Text('TOOLS', style: TextStyle(color: Color(0xFF208F91), fontWeight: FontWeight.w800, letterSpacing: 2.5, fontSize: 14)),
+                    const SizedBox(height: 2),
+                    const Text('Pilih fungsi yang ingin digunakan', style: TextStyle(color: Color(0xFF59606B), fontSize: 12)),
+                    const SizedBox(height: 12),
+                    for (var i = 0; i < cards.length; i += columns) ...[
+                      // Only the six small home cards use intrinsic height.
+                      // Both cards in each row stretch to the taller card.
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: cards[i]),
+                            if (columns == 2) ...[
+                              const SizedBox(width: 10),
+                              Expanded(child: cards[i + 1]),
+                            ],
+                          ],
                         ),
                       ),
-                      TextSpan(
-                        text: 'PRO',
-                        style: TextStyle(
-                          color: Color(0xFF1D2230),
-                          fontSize: 30,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1.2,
-                        ),
-                      ),
+                      if (i + columns < cards.length) const SizedBox(height: 10),
                     ],
-                  ),
-                ),
-                const Spacer(),
-                Container(
-                  width: 46,
-                  height: 46,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(23),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x12000000),
-                        blurRadius: 12,
-                        offset: Offset(0, 4),
-                      ),
+                    if (ecuDebug) ...[
+                      const SizedBox(height: 16),
+                      Text('DEBUG: ${ecu['model'] ?? '—'}', style: const TextStyle(fontSize: 11, color: Color(0xFF70757E))),
                     ],
-                  ),
-                  child: const Icon(
-                    Icons.bluetooth_audio,
-                    color: Color(0xFF377DFF),
-                  ),
+                  ],
                 ),
-              ],
-            ),
-            const SizedBox(height: 2),
-            const Text(
-              'SMART DIAGNOSTIC TOOL',
-              style: TextStyle(
-                letterSpacing: 3.2,
-                fontSize: 12,
-                color: Color(0xFF6C7078),
               ),
             ),
-            const SizedBox(height: 22),
-            _StatusBanner(
-              connected: connected,
-              busy: busy,
-              status: status,
-              version: (device['version'] ?? '0.0.5').toString(),
-              onReconnect: onReconnect,
-            ),
-            const SizedBox(height: 28),
-            const Text(
-              'TOOLS',
-              style: TextStyle(
-                color: Color(0xFF37B9BC),
-                fontWeight: FontWeight.w800,
-                letterSpacing: 4,
-                fontSize: 16,
-              ),
-            ),
-            const Text(
-              'Pilih fungsi yang ingin digunakan',
-              style: TextStyle(
-                fontFamily: 'monospace',
-                color: Color(0xFF59606B),
-                fontSize: 12,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: HomeFeatureCard(
-                    title: 'DIAGNOSTIC',
-                    subtitle: 'Baca DTC,\nhapus error\ndan monitor',
-                    accent: const Color(0xFFF27882),
-                    background: const Color(0xFFFFF1F3),
-                    icon: Icons.health_and_safety_outlined,
-                    enabled: true,
-                    onTap: openDiagnostic,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: HomeFeatureCard(
-                    title: 'REMAP ECU',
-                    subtitle: 'Edit map,\nlimiter dan\nparameter',
-                    accent: const Color(0xFF8479FF),
-                    background: const Color(0xFFF7F5FF),
-                    icon: Icons.two_wheeler_outlined,
-                    enabled: false,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: HomeFeatureCard(
-                    title: 'UPDATE',
-                    subtitle: 'Update\nfirmware dan\npaket sistem',
-                    accent: const Color(0xFF6793FF),
-                    background: const Color(0xFFF1F6FF),
-                    icon: Icons.system_update_alt_outlined,
-                    enabled: false,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: HomeFeatureCard(
-                    title: 'ABOUT',
-                    subtitle: 'Informasi\ndevice,\nfirmware',
-                    accent: const Color(0xFFF0AA56),
-                    background: const Color(0xFFFFF8EF),
-                    icon: Icons.folder_outlined,
-                    enabled: true,
-                    onTap: openAbout,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: HomeFeatureCard(
-                    title: 'PIN ECU',
-                    subtitle: 'Referensi\npinout\nkonektor ECU',
-                    accent: const Color(0xFF47C47B),
-                    background: const Color(0xFFF1FFF6),
-                    icon: Icons.map_outlined,
-                    enabled: true,
-                    onTap: openPinEcu,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: HomeFeatureCard(
-                    title: 'IMMO ID',
-                    subtitle: 'Akses fungsi\nimmobilizer\ndan smartkey',
-                    accent: const Color(0xFF43C8CE),
-                    background: const Color(0xFFF0FFFF),
-                    icon: Icons.key_outlined,
-                    enabled: false,
-                  ),
-                ),
-              ],
-            ),
-            if (ecuDebug) ...[
-              const SizedBox(height: 28),
-              Text(
-                'DEBUG STATUS: ${ecu['model'] ?? '—'} / ${device['id'] ?? '—'}',
-                style: const TextStyle(fontSize: 12),
-              ),
-            ],
-          ],
-        ),
+          );
+        }),
       ),
     );
   }
 }
 
 class _StatusBanner extends StatelessWidget {
-  const _StatusBanner({
-    required this.connected,
-    required this.busy,
-    required this.status,
-    required this.version,
-    required this.onReconnect,
-  });
-
-  final bool connected;
-  final bool busy;
-  final String status;
+  const _StatusBanner({required this.connected, required this.busy, required this.version});
+  final bool connected, busy;
   final String version;
-  final VoidCallback onReconnect;
 
   @override
   Widget build(BuildContext context) {
-    final color = connected ? const Color(0xFF37C8C5) : const Color(0xFFF3A84C);
+    final color = connected ? const Color(0xFF208F76) : const Color(0xFFAD741E);
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFFEFFCFB),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xFFC8ECEC), width: 2),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x10000000),
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
+        gradient: LinearGradient(colors: connected ? const [Color(0xFFE2F5EF), Color(0xFFF4FAF9)] : const [Color(0xFFFFF4E2), Color(0xFFF8F7F4)]),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withOpacity(.23)),
       ),
       child: Row(
         children: [
           Container(
-            width: 66,
-            height: 66,
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFF8E6),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFFECDDB0)),
-            ),
-            child: Center(
-              child: Container(
-                width: 18,
-                height: 18,
-                decoration: BoxDecoration(
-                  color: color,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(color: color.withOpacity(0.45), blurRadius: 10),
-                  ],
-                ),
-              ),
-            ),
+            width: 42, height: 42,
+            decoration: BoxDecoration(color: color.withOpacity(.10), borderRadius: BorderRadius.circular(13)),
+            child: Center(child: Container(width: 12, height: 12, decoration: BoxDecoration(color: color, shape: BoxShape.circle))),
           ),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  connected ? 'BLUETOOTH SIAP' : 'BLUETOOTH STANDBY',
-                  style: TextStyle(
-                    color: color,
-                    letterSpacing: 2,
-                    fontFamily: 'monospace',
-                    fontWeight: FontWeight.w800,
-                    fontSize: 18,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  status,
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    color: Color(0xFF353842),
-                    fontSize: 13,
-                    height: 1.15,
-                  ),
-                ),
-                if (busy)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 10),
-                    child: LinearProgressIndicator(),
-                  ),
-              ],
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
+          const SizedBox(width: 10),
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                connected ? 'BLE' : 'BT',
-                style: TextStyle(color: color, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 46),
-              Text(
-                version,
-                style: const TextStyle(color: Color(0xFF8B8F97), fontSize: 11),
-              ),
+              Text(connected ? 'INTERFACE SIAP' : 'INTERFACE STANDBY', style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w800, letterSpacing: .5)),
+              const SizedBox(height: 4),
+              Text(connected ? 'Perangkat terhubung otomatis' : busy ? 'Menghubungkan perangkat...' : 'Menunggu perangkat menyala', style: const TextStyle(fontSize: 12, height: 1.3, color: Color(0xFF434954))),
+              if (connected && version.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text('Firmware $version', style: const TextStyle(fontSize: 10, color: Color(0xFF626A72))),
+              ],
+              if (!connected && busy) ...[
+                const SizedBox(height: 7),
+                LinearProgressIndicator(minHeight: 2, color: color),
+              ],
             ],
-          ),
+          )),
         ],
       ),
     );
@@ -733,119 +509,67 @@ class _StatusBanner extends StatelessWidget {
 }
 
 class HomeFeatureCard extends StatelessWidget {
-  const HomeFeatureCard({
-    super.key,
-    required this.title,
-    required this.subtitle,
-    required this.accent,
-    required this.background,
-    required this.icon,
-    required this.enabled,
-    this.onTap,
-  });
-
-  final String title;
-  final String subtitle;
-  final Color accent;
-  final Color background;
+  const HomeFeatureCard({super.key, required this.title, required this.subtitle, required this.accent, required this.background, required this.icon, this.onTap});
+  final String title, subtitle;
+  final Color accent, background;
   final IconData icon;
-  final bool enabled;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final content = Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
+    final enabled = onTap != null;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      child: Material(
         color: background,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: accent.withOpacity(0.35), width: 2),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x10000000),
-            blurRadius: 10,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontFamily: 'monospace',
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1.2,
-              fontSize: 16,
-            ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Container(
-                width: 92,
-                height: 92,
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(enabled ? 0.65 : 0.5),
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: accent.withOpacity(0.5), width: 2),
-                ),
-                child: Icon(icon, size: 40, color: accent),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: accent.withOpacity(.28))),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(11),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, letterSpacing: .15, fontWeight: FontWeight.w800, color: Color(0xFF262B34))),
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        height: 1.18,
-                        color: enabled
-                            ? const Color(0xFF434954)
-                            : const Color(0xFF9DA1A9),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Container(
-                          width: 56,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: accent,
-                            borderRadius: BorderRadius.circular(99),
+                    // Flex sizing reserves at least twice as much width for
+                    // description as for the icon, even on a narrow phone.
+                    Flexible(
+                      flex: 1,
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 58),
+                        width: double.infinity,
+                        child: AspectRatio(
+                          aspectRatio: 1,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(color: accent.withOpacity(.09), borderRadius: BorderRadius.circular(13), border: Border.all(color: accent.withOpacity(.24))),
+                            child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: Padding(padding: const EdgeInsets.all(6), child: Icon(icon, size: 28, color: accent.withOpacity(enabled ? 1 : .6))))),
                           ),
                         ),
-                        const Spacer(),
-                        Icon(
-                          Icons.arrow_forward_ios_rounded,
-                          color: accent.withOpacity(enabled ? 1 : 0.4),
-                          size: 18,
-                        ),
-                      ],
+                      ),
                     ),
+                    const SizedBox(width: 8),
+                    Expanded(flex: 2, child: Text(subtitle, style: TextStyle(fontSize: 11.5, height: 1.25, color: enabled ? const Color(0xFF434954) : const Color(0xFF747982)))),
                   ],
                 ),
-              ),
-            ],
-          ),
-          if (!enabled) ...[
-            const SizedBox(height: 10),
-            const Text(
-              'Segera hadir',
-              style: TextStyle(fontSize: 11, color: Color(0xFF9AA0A8)),
+                const SizedBox(height: 9),
+                Row(children: [
+                  Container(width: 20, height: 3, decoration: BoxDecoration(color: accent.withOpacity(enabled ? 1 : .45), borderRadius: BorderRadius.circular(8))),
+                  const SizedBox(width: 5),
+                  Expanded(child: enabled ? const SizedBox.shrink() : const Text('Segera hadir', textAlign: TextAlign.end, style: TextStyle(fontSize: 9, color: Color(0xFF747982)))),
+                  if (enabled) Icon(Icons.chevron_right_rounded, color: accent, size: 18),
+                ]),
+              ],
             ),
-          ],
-        ],
+          ),
+        ),
       ),
-    );
-    return InkWell(
-      borderRadius: BorderRadius.circular(24),
-      onTap: enabled ? onTap : null,
-      child: content,
     );
   }
 }
@@ -871,16 +595,15 @@ class DiagnosticMenuPage extends StatelessWidget {
           'DIAGNOSTIC',
           style: TextStyle(
             color: Color(0xFFE84744),
-            letterSpacing: 5,
+            letterSpacing: 2,
             fontFamily: 'monospace',
             fontWeight: FontWeight.w800,
           ),
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(16),
         children: [
-          const Divider(),
           BrandCard(
             title: 'HONDA',
             subtitle: 'Diagnostic ECU Honda',
@@ -900,9 +623,9 @@ class DiagnosticMenuPage extends StatelessWidget {
           ),
           const SizedBox(height: 28),
           Text(
-            connected ? 'BLE siap • $status' : 'BLE belum siap',
+            connected ? 'Interface siap • $status' : 'Interface belum siap',
             style: const TextStyle(fontSize: 12, color: Color(0xFF68707B)),
-          ),
+          )
         ],
       ),
     );
@@ -944,26 +667,26 @@ class BrandCard extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              width: 88,
-              height: 88,
+              width: 58,
+              height: 58,
               decoration: BoxDecoration(
                 color: Colors.white.withOpacity(0.65),
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(color: accent.withOpacity(0.4)),
               ),
               child: Center(
-                child: Text(
+                child: FittedBox(fit: BoxFit.scaleDown, child: Text(
                   logoText,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: accent,
                     fontWeight: FontWeight.w900,
-                    fontSize: 18,
+                    fontSize: 10,
                   ),
-                ),
+                )),
               ),
             ),
-            const SizedBox(width: 18),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -994,10 +717,8 @@ class BrandCard extends StatelessWidget {
                       padding: EdgeInsets.only(top: 10),
                       child: Text(
                         'Next fitur',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: Color(0xFF9AA0A8),
-                        ),
+                        style:
+                            TextStyle(fontSize: 11, color: Color(0xFF9AA0A8)),
                       ),
                     ),
                 ],
@@ -1006,7 +727,7 @@ class BrandCard extends StatelessWidget {
             Icon(
               Icons.arrow_forward_ios_rounded,
               color: accent.withOpacity(enabled ? 1 : 0.4),
-            ),
+            )
           ],
         ),
       ),
@@ -1043,16 +764,17 @@ class HondaDiagnosticPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Honda Diagnostic'), centerTitle: true),
+      appBar: AppBar(
+        title: const Text('Honda Diagnostic'),
+        centerTitle: true,
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
           _InfoPanel(
-            title: connected ? 'BLE CONNECTED' : 'BLE OFFLINE',
+            title: connected ? 'INTERFACE TERHUBUNG' : 'INTERFACE OFFLINE',
             subtitle: status,
-            accent: connected
-                ? const Color(0xFF37C8C5)
-                : const Color(0xFFF3A84C),
+            accent: connected ? const Color(0xFF37C8C5) : const Color(0xFFF3A84C),
           ),
           const SizedBox(height: 16),
           _CardPanel(
@@ -1077,10 +799,7 @@ class HondaDiagnosticPage extends StatelessWidget {
                 child: const Text('LIVE SENSOR'),
               ),
               OutlinedButton(onPressed: onStopLive, child: const Text('STOP')),
-              OutlinedButton(
-                onPressed: onReadDtc,
-                child: const Text('READ DTC'),
-              ),
+              OutlinedButton(onPressed: onReadDtc, child: const Text('READ DTC')),
             ],
           ),
           const SizedBox(height: 18),
@@ -1091,10 +810,7 @@ class HondaDiagnosticPage extends StatelessWidget {
               runSpacing: 10,
               children: [
                 for (final key in ['rpm', 'tps', 'ect', 'iat', 'map', 'batt'])
-                  _ValueChip(
-                    label: key.toUpperCase(),
-                    value: '${live[key] ?? '—'}',
-                  ),
+                  _ValueChip(label: key.toUpperCase(), value: '${live[key] ?? '—'}'),
                 _ValueChip(label: 'STATUS', value: streaming ? 'LIVE' : 'STOP'),
               ],
             ),
@@ -1103,10 +819,7 @@ class HondaDiagnosticPage extends StatelessWidget {
           _CardPanel(
             title: 'DTC',
             child: dtcs.isEmpty
-                ? const Text(
-                    'Belum ada data DTC',
-                    style: TextStyle(fontFamily: 'monospace'),
-                  )
+                ? const Text('Belum ada data DTC', style: TextStyle(fontFamily: 'monospace'))
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1117,7 +830,7 @@ class HondaDiagnosticPage extends StatelessWidget {
                             '${d['code'] ?? 'DTC'} - ${d['desc'] ?? d['description'] ?? ''}',
                             style: const TextStyle(fontFamily: 'monospace'),
                           ),
-                        ),
+                        )
                     ],
                   ),
           ),
@@ -1151,16 +864,14 @@ class AboutPage extends StatelessWidget {
           _InfoPanel(
             title: connected ? 'DEVICE READY' : 'DEVICE STANDBY',
             subtitle: status,
-            accent: connected
-                ? const Color(0xFF37C8C5)
-                : const Color(0xFFF3A84C),
+            accent: connected ? const Color(0xFF37C8C5) : const Color(0xFFF3A84C),
           ),
           const SizedBox(height: 16),
           _CardPanel(
             title: 'APP INFO',
             child: const Text(
               'Nama aplikasi: ECUPRO\n'
-              'Mode komunikasi: BLE direct connect\n'
+              'Koneksi: Otomatis\n'
               'Fitur aktif: Diagnostic, About, PIN ECU',
               style: TextStyle(fontFamily: 'monospace', height: 1.45),
             ),
@@ -1169,9 +880,7 @@ class AboutPage extends StatelessWidget {
           _CardPanel(
             title: 'FIRMWARE INFO',
             child: Text(
-              'Protocol: ${device['protocol'] ?? '—'}\n'
               'Firmware: ${device['version'] ?? '—'}\n'
-              'Device ID: ${device['id'] ?? '—'}\n'
               'Connected: ${connected ? 'YES' : 'NO'}',
               style: const TextStyle(fontFamily: 'monospace', height: 1.45),
             ),
@@ -1261,7 +970,7 @@ class _InfoPanel extends StatelessWidget {
           Text(
             subtitle,
             style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-          ),
+          )
         ],
       ),
     );
@@ -1286,7 +995,7 @@ class _CardPanel extends StatelessWidget {
             color: Color(0x12000000),
             blurRadius: 12,
             offset: Offset(0, 4),
-          ),
+          )
         ],
       ),
       child: Column(
@@ -1326,10 +1035,7 @@ class _ValueChip extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: const TextStyle(fontSize: 10, color: Color(0xFF70757E)),
-          ),
+          Text(label, style: const TextStyle(fontSize: 10, color: Color(0xFF70757E))),
           const SizedBox(height: 2),
           Text(value, style: const TextStyle(fontWeight: FontWeight.w700)),
         ],
