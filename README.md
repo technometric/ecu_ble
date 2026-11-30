@@ -1,10 +1,10 @@
-# ECUPRO BLE V0.6 — prototipe bench
+# ECUPRO BLE V0.10 — prototipe bench
 
-Gunakan APK dan firmware V0.6 sebagai satu pasangan. Aplikasi ECUPRO langsung menghubungi alamat BLE `02:71:9A:46:83:42` dan memeriksa versi protokol `ecupro-direct/1`. Nyalakan satu board dengan alamat itu pada satu waktu. Mode bench membatasi perintah yang dapat dikirim aplikasi ke ECU.
+Menu UPDATE memerlukan firmware V0.10 dan layout partisi baru. Aplikasi ECUPRO langsung menghubungi alamat BLE `02:71:9A:46:83:42` dan memeriksa versi protokol `ecupro-direct/1`. Nyalakan satu board dengan alamat itu pada satu waktu. Mode bench membatasi perintah yang dapat dikirim aplikasi ke ECU.
 
 ## Firmware
 
-Jalankan perintah berikut dari direktori root proyek untuk mengunggah firmware dan tabel partisi ke ESP32-C3.
+Untuk migrasi pertama dari layout satu slot, cadangkan flash melalui USB sebelum mengunggah. SPIFFS berpindah dan menyusut. Jika ada file yang perlu dipertahankan, ekstrak file dari cadangan sebelum menulis image SPIFFS baru. Jalankan dari root proyek untuk mengunggah firmware dan tabel partisi ke ESP32-C3.
 
 ```bash
 pio run -d firmware -e esp32c3 -t upload
@@ -17,7 +17,7 @@ mkdir -p firmware/data
 pio run -d firmware -e esp32c3 -t uploadfs
 ```
 
-Untuk build tanpa upload, gunakan `pio run -d firmware -e esp32c3`. Environment lainnya adalah `esp32` dan `esp32s3`. Gunakan akhiran `_prod` untuk build dengan log debug dimatikan. Konfigurasi partisi membutuhkan flash minimal 4 MB dan menyediakan satu slot aplikasi 0x260000 serta SPIFFS 0x180000. Periksa ukuran firmware dan pinout board sebelum mengunggah.
+Untuk build tanpa upload, gunakan `pio run -d firmware -e esp32c3`. Environment lainnya adalah `esp32` dan `esp32s3`. Gunakan akhiran `_prod` untuk build dengan log debug dimatikan. Layout 4 MiB menyediakan dua slot aplikasi masing-masing 1728 KiB dan SPIFFS 576 KiB. Update aplikasi firmware melalui BLE tidak memerlukan SPIFFS.
 
 | Board | UART | RX | TX | SDA | SCL | LED |
 |---|---:|---:|---:|---:|---:|---:|
@@ -35,8 +35,16 @@ K-Line wajib memakai transceiver otomotif dan common ground; jangan hubungkan 12
 
 Nama GAP firmware adalah `Node`. Paket advertising berisi UUID layanan tanpa nama perangkat. Layanan NUS menggunakan UUID `6e400001-b5a3-f393-e0a9-e50e24dcca9e`, RX berakhiran `0002` memakai write with response, dan TX berakhiran `0003` memakai notify. Aplikasi menemukan karakteristik, berlangganan notifikasi, lalu mengirim `get_device_id`. MTU yang diminta 247 dengan fallback ke MTU aktual.
 
+## Update firmware dari file
+
+1. Build `firmware.bin` untuk tipe ESP32 yang sesuai, lalu salin ke HP. Gunakan image aplikasi dari board yang sama dengan layout V0.10. Lepaskan ECU dan pakai suplai stabil.
+2. Buka **UPDATE**, pilih file BIN, lalu tekan **UPDATE FIRMWARE**. Saat dialog terbuka, tahan **BOOT** minimal dua detik, lepaskan, lalu tekan **MULAI** dalam 60 detik.
+3. Tunggu board restart dan aplikasi mengonfirmasi slot baru. Jika status aktivasi belum jelas, periksa board melalui USB sebelum mencoba lagi.
+
+Firmware memeriksa target chip, ukuran, urutan blok, CRC32, dan validitas image ESP-IDF sebelum mengaktifkan slot baru. CRC32 mengecek integritas data. Gunakan file dari sumber tepercaya karena fitur bench ini belum memverifikasi tanda tangan digital dan belum menyediakan rollback otomatis.
+
 ## Pengujian
 
 1. Buka aplikasi dan berikan izin Perangkat di Sekitar. Nyalakan ESP32 dan periksa koneksi otomatis.
 2. Tanpa ECU, tekan INFO dan periksa bahwa aplikasi melaporkan ECU belum terdeteksi. Restart ESP32 dan periksa koneksi ulang.
-3. Dengan ECU di bench, uji INFO, sensor live, dan pembacaan DTC. Halaman PIN ECU masih berupa placeholder.
+3. Dengan ECU di bench, uji INFO, sensor live, dan pembacaan DTC. Gunakan halaman PIN ECU untuk melihat referensi konektor dan cocokkan dengan diagram servis model ECU.

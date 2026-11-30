@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
@@ -10,6 +12,9 @@ import 'ble_link.dart';
 const ecuDebug = bool.fromEnvironment('ECU_DEBUG', defaultValue: kDebugMode);
 const hardcodedBleId = '02:71:9A:46:83:42';
 const appTitle = 'ECUPRO';
+const maxFirmwareSize = 0x1b0000;
+const legacyFirmwareChunkSize = 256;
+const fastFirmwareChunkSize = 1024;
 
 void main() {
   runApp(const EcuproApp());
@@ -42,8 +47,8 @@ class EcuproApp extends StatelessWidget {
           brightness: Brightness.light,
         ),
         textTheme: Theme.of(context).textTheme.apply(
-          bodyColor: const Color(0xFF30343B),
-          displayColor: const Color(0xFF30343B),
+          bodyColor: const Color(0xFF202631),
+          displayColor: const Color(0xFF202631),
         ),
       ),
       home: const EcuproShell(),
@@ -78,8 +83,15 @@ class _EcuproShellState extends State<EcuproShell> {
   bool connected = false;
   bool busy = false;
   bool streaming = false;
+  Uint8List? fwBytes;
+  String fwFilename = '';
+  String fwMessage = 'Pilih file firmware dari penyimpanan HP.';
+  double fwProgress = 0;
+  bool fwUpdating = false;
+  bool fwRejected = false;
+  String? fwExpectedSlot, fwTargetId;
 
-  String status = 'Menunggu koneksi BLE';
+  String status = 'Menunggu interface';
   Map<String, dynamic> device = {};
   Map<String, dynamic> ecu = {};
   Map<String, dynamic> live = {};
@@ -93,6 +105,13 @@ class _EcuproShellState extends State<EcuproShell> {
         if (!mounted) return;
         setState(() {
           switch (m['type']) {
+            case 'fw_result':
+              if (m['ok'] == false && fwExpectedSlot != null) {
+                fwRejected = true;
+                fwExpectedSlot = null;
+                fwTargetId = null;
+              }
+              break;
             case 'device_id':
               device = m;
               break;
@@ -117,7 +136,7 @@ class _EcuproShellState extends State<EcuproShell> {
               device = {};
               streaming = false;
               live = {};
-              status = 'BLE terputus';
+              status = 'Interface terputus';
               break;
           }
           if (ecuDebug &&
@@ -169,7 +188,7 @@ class _EcuproShellState extends State<EcuproShell> {
       await action();
     } catch (e) {
       debugNote('ERR: $e');
-      note(ecuDebug ? 'Gagal: $e' : 'Operasi gagal. Coba lagi.');
+      note('Operasi gagal. Coba lagi.');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -193,7 +212,12 @@ class _EcuproShellState extends State<EcuproShell> {
     final response = Completer<Map<String, dynamic>>();
     final listener = bus.stream.listen((m) {
       if (!response.isCompleted &&
-          (m['type'] == type || m['type'] == 'transport_closed')) {
+          (m['type'] == type ||
+              m['type'] == 'transport_closed' ||
+              (cmd.startsWith('fw_') &&
+                  m['type'] == 'fw_result' &&
+                  m['ok'] == false) ||
+              (m['type'] == 'error' && m['cmd'] == cmd))) {
         response.complete(m);
       }
     });
@@ -262,6 +286,17 @@ class _EcuproShellState extends State<EcuproShell> {
         live = {};
       });
       note('Interface terhubung otomatis');
+      if (fwExpectedSlot != null && mounted) {
+        final sameDevice = id['id'] == fwTargetId;
+        final slotMatches = id['runningSlot'] == fwExpectedSlot;
+        setState(() {
+          fwMessage = sameDevice && slotMatches
+              ? 'Slot baru aktif. Firmware ${id['version'] ?? '—'} terhubung.'
+              : 'Slot baru belum terkonfirmasi. Periksa versi firmware; jangan ulangi otomatis.';
+          fwExpectedSlot = null;
+          fwTargetId = null;
+        });
+      }
     } catch (e) {
       await link.close();
       debugNote('Connect: $e');
@@ -282,8 +317,8 @@ class _EcuproShellState extends State<EcuproShell> {
     } catch (_) {
       note(
         connected
-            ? 'ECU tidak merespons, tetapi BLE tetap terhubung'
-            : 'BLE tidak terhubung',
+            ? 'ECU tidak merespons. Interface tetap terhubung.'
+            : 'Interface tidak terhubung',
       );
     }
   }
@@ -316,6 +351,188 @@ class _EcuproShellState extends State<EcuproShell> {
     }
   }
 
+  Future<void> pickFirmware() async {
+    if (fwUpdating || fwExpectedSlot != null) return;
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['bin'],
+    );
+    if (result == null || !mounted) return;
+    final file = result.files.single;
+    final path = file.path;
+    Uint8List? bytes;
+    if (path != null && file.size <= maxFirmwareSize) {
+      final input = await File(path).open();
+      try {
+        bytes = await input.read(maxFirmwareSize + 1);
+      } finally {
+        await input.close();
+      }
+    }
+    if (!mounted) return;
+    if (bytes == null ||
+        bytes.length < 256 ||
+        bytes.length > maxFirmwareSize ||
+        bytes[0] != 0xe9 ||
+        bytes[1] == 0 ||
+        bytes[1] > 16 ||
+        bytes[32] != 0x32 ||
+        bytes[33] != 0x54 ||
+        bytes[34] != 0xcd ||
+        bytes[35] != 0xab) {
+      setState(() {
+        fwBytes = null;
+        fwFilename = '';
+        fwProgress = 0;
+        fwMessage = 'File bukan application BIN ESP32 yang sesuai.';
+      });
+      return;
+    }
+    setState(() {
+      fwBytes = bytes;
+      fwFilename = file.name;
+      fwProgress = 0;
+      fwMessage = 'File dipilih. Pastikan tipe chip cocok.';
+    });
+  }
+
+  Future<void> updateFirmware() async {
+    final bytes = fwBytes;
+    if (bytes == null ||
+        !connected ||
+        device['localUpdate'] != true ||
+        fwUpdating ||
+        fwExpectedSlot != null)
+      return;
+    final chip = bytes[12] | (bytes[13] << 8);
+    if (chip != device['chipCode'] ||
+        bytes.length > (device['updateMaxSize'] as num? ?? 0)) {
+      setState(() => fwMessage = 'Tipe chip atau ukuran file tidak cocok.');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Update firmware interface'),
+        content: Text(
+          'File: $fwFilename\nTarget: ${device['chip']}\n\nLepaskan ECU, gunakan suplai stabil. Tahan tombol BOOT pada interface selama minimal 2 detik, lalu lepaskan. Jangan menekan RESET. Setelah itu tekan MULAI dalam 60 detik.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('MULAI'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || !connected) return;
+    final target = device['id'];
+    bool started = false, finishing = false;
+    setState(() {
+      fwUpdating = true;
+      fwRejected = false;
+      fwProgress = 0;
+      fwMessage = 'Memeriksa kesiapan interface...';
+    });
+    try {
+      await stopLive();
+      final check = await ask('fw_status', 'fw_status');
+      if (check['armed'] != true)
+        throw StateError('Tahan tombol BOOT 2 detik lalu lepaskan.');
+      if (check['chipCode'] != chip ||
+          bytes.length > (check['maxSize'] as num? ?? 0))
+        throw StateError('Tipe chip atau kapasitas tidak cocok.');
+      started = true;
+      final ready = await ask(
+        'fw_start',
+        'fw_ready',
+        fields: {
+          'size': bytes.length,
+          'crc32': crc32(bytes),
+          'target_id': target,
+          'chunkSize': fastFirmwareChunkSize,
+        },
+        timeout: const Duration(seconds: 45),
+      );
+      final chunkSize = ready['chunkSize'];
+      if (chunkSize is! int ||
+          (chunkSize != legacyFirmwareChunkSize &&
+              chunkSize != fastFirmwareChunkSize) ||
+          ready['slot'] is! String) {
+        throw StateError('Respons slot atau ukuran blok tidak valid.');
+      }
+      final slot = ready['slot'] as String;
+      for (
+        var offset = 0, seq = 0;
+        offset < bytes.length;
+        offset += chunkSize, seq++
+      ) {
+        final nextOffset = offset + chunkSize;
+        final end = nextOffset < bytes.length ? nextOffset : bytes.length;
+        final ack = await ask(
+          'fw_chunk',
+          'fw_ack',
+          fields: {
+            'seq': seq,
+            'data': base64Encode(bytes.sublist(offset, end)),
+          },
+          timeout: const Duration(seconds: 20),
+        );
+        if (ack['seq'] != seq || ack['received'] != end)
+          throw StateError('ACK transfer tidak cocok.');
+        if (!mounted) throw StateError('Halaman ditutup.');
+        setState(() {
+          fwProgress = end / bytes.length;
+          fwMessage = 'Mengirim firmware: $end / ${bytes.length} byte';
+        });
+      }
+      finishing = true;
+      setState(() {
+        fwMessage = 'Memvalidasi firmware...';
+        fwExpectedSlot = slot;
+        fwTargetId = target.toString();
+      });
+      final result = await ask(
+        'fw_end',
+        'fw_result',
+        timeout: const Duration(seconds: 45),
+      );
+      if (result['ok'] != true || result['slot'] != slot)
+        throw StateError('Aktivasi belum terkonfirmasi.');
+      if (mounted)
+        setState(
+          () => fwMessage =
+              'Firmware diterima. Menunggu restart dan koneksi otomatis...',
+        );
+    } catch (e) {
+      debugNote('Firmware update: $e');
+      if (started && !finishing && connected) {
+        try {
+          await ask(
+            'fw_cancel',
+            'fw_result',
+            timeout: const Duration(seconds: 5),
+          );
+        } catch (_) {}
+      }
+      if (mounted)
+        setState(
+          () => fwMessage = finishing && !fwRejected
+              ? 'Hasil aktivasi belum pasti. Tunggu koneksi kembali dan periksa versi; jangan ulangi otomatis.'
+              : 'Update gagal: ${e is StateError ? e.message : 'Transfer gagal atau timeout.'}',
+        );
+    } finally {
+      if (mounted) {
+        setState(() => fwUpdating = false);
+        if (!connected) scheduleReconnect();
+      }
+    }
+  }
+
   String get ecuTitle => (ecu['model'] ?? 'ECU belum terdeteksi').toString();
 
   @override
@@ -334,10 +551,8 @@ class _EcuproShellState extends State<EcuproShell> {
     return HomePage(
       connected: connected,
       busy: busy,
-      status: status,
       device: device,
       ecu: ecu,
-      onReconnect: () => runBusy(connectDirect),
       openDiagnostic: () {
         Navigator.push(
           context,
@@ -387,6 +602,32 @@ class _EcuproShellState extends State<EcuproShell> {
           ),
         );
       },
+      openUpdate: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => AnimatedBuilder(
+              animation: updates,
+              builder: (_, __) => FirmwareUpdatePage(
+                connected: connected,
+                supported: device['localUpdate'] == true,
+                version: '${device['version'] ?? '—'}',
+                chip: '${device['chip'] ?? '—'}',
+                maxSize: (device['updateMaxSize'] as num? ?? 0).toInt(),
+                filename: fwFilename,
+                size: fwBytes?.length ?? 0,
+                progress: fwProgress,
+                message: fwMessage,
+                updating: fwUpdating,
+                awaitingRestart: fwExpectedSlot != null,
+                busy: busy,
+                onPick: () => runBusy(pickFirmware),
+                onStart: () => runBusy(updateFirmware),
+              ),
+            ),
+          ),
+        );
+      },
       openAbout: () {
         Navigator.push(
           context,
@@ -413,210 +654,302 @@ class _EcuproShellState extends State<EcuproShell> {
   }
 }
 
+class FirmwareUpdatePage extends StatelessWidget {
+  const FirmwareUpdatePage({
+    super.key,
+    required this.connected,
+    required this.supported,
+    required this.version,
+    required this.chip,
+    required this.maxSize,
+    required this.filename,
+    required this.size,
+    required this.progress,
+    required this.message,
+    required this.updating,
+    required this.awaitingRestart,
+    required this.busy,
+    required this.onPick,
+    required this.onStart,
+  });
+  final bool connected, supported, updating, awaitingRestart, busy;
+  final String version, chip, filename, message;
+  final int maxSize, size;
+  final double progress;
+  final VoidCallback onPick, onStart;
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !updating,
+    child: Scaffold(
+      appBar: AppBar(title: const Text('UPDATE FIRMWARE'), centerTitle: true),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _StatusBanner(connected: connected, busy: busy, version: version),
+          const SizedBox(height: 14),
+          _CardPanel(
+            title: 'INFORMASI INTERFACE',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Tipe chip: $chip'),
+                Text('Versi: $version'),
+                Text('Kapasitas update: ${maxSize ~/ 1024} KiB'),
+                if (connected && !supported)
+                  const Text(
+                    'Firmware lama belum mendukung update lokal. Migrasikan melalui USB dahulu.',
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          _CardPanel(
+            title: 'FILE FIRMWARE',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  filename.isEmpty ? 'Belum ada file dipilih' : filename,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                if (size > 0) Text('$size byte'),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: busy || awaitingRestart ? null : onPick,
+                  icon: const Icon(Icons.folder_open),
+                  label: const Text('PILIH FILE BIN'),
+                ),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed:
+                      connected &&
+                          supported &&
+                          size > 0 &&
+                          !busy &&
+                          !awaitingRestart
+                      ? onStart
+                      : null,
+                  icon: const Icon(Icons.system_update_alt),
+                  label: const Text('UPDATE FIRMWARE'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          _CardPanel(
+            title: 'PROGRESS',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${(progress * 100).toStringAsFixed(0)}% data terkirim',
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                LinearProgressIndicator(value: progress),
+                const SizedBox(height: 12),
+                Text(message),
+                if (awaitingRestart && !updating)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 10),
+                    child: Text(
+                      'Jika tidak terhubung kembali, periksa interface melalui USB.',
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            'Gunakan firmware.bin untuk tipe chip yang sesuai. Jangan gunakan file BIN ECU, bootloader atau merged flash. Jangan matikan suplai selama proses.',
+            style: TextStyle(fontSize: 13, height: 1.4),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class HomePage extends StatelessWidget {
   const HomePage({
     super.key,
     required this.connected,
     required this.busy,
-    required this.status,
     required this.device,
     required this.ecu,
-    required this.onReconnect,
     required this.openDiagnostic,
     required this.openAbout,
+    required this.openUpdate,
     required this.openPinEcu,
   });
 
-  final bool connected;
-  final bool busy;
-  final String status;
-  final Map<String, dynamic> device;
-  final Map<String, dynamic> ecu;
-  final VoidCallback onReconnect;
-  final VoidCallback openDiagnostic;
-  final VoidCallback openAbout;
-  final VoidCallback openPinEcu;
+  final bool connected, busy;
+  final Map<String, dynamic> device, ecu;
+  final VoidCallback openDiagnostic, openAbout, openPinEcu, openUpdate;
 
   @override
   Widget build(BuildContext context) {
+    final cards = <Widget>[
+      HomeFeatureCard(
+        title: 'DIAGNOSTIC',
+        subtitle: 'Baca DTC dan monitor sensor',
+        accent: const Color(0xFFCF505F),
+        background: const Color(0xFFFFF1F3),
+        icon: Icons.health_and_safety_outlined,
+        onTap: openDiagnostic,
+      ),
+      const HomeFeatureCard(
+        title: 'REMAP ECU',
+        subtitle: 'Edit map dan limiter',
+        accent: Color(0xFF7865DA),
+        background: Color(0xFFF4F0FF),
+        icon: Icons.two_wheeler_outlined,
+      ),
+      HomeFeatureCard(
+        title: 'UPDATE',
+        subtitle: 'Pembaruan firmware',
+        accent: const Color(0xFF4F80D5),
+        background: const Color(0xFFF0F5FF),
+        icon: Icons.system_update_alt_outlined,
+        onTap: openUpdate,
+      ),
+      HomeFeatureCard(
+        title: 'ABOUT',
+        subtitle: 'Informasi perangkat',
+        accent: const Color(0xFFBD802C),
+        background: const Color(0xFFFFF7EB),
+        icon: Icons.info_outline,
+        onTap: openAbout,
+      ),
+      HomeFeatureCard(
+        title: 'PIN ECU',
+        subtitle: 'Referensi pin konektor',
+        accent: const Color(0xFF31975D),
+        background: const Color(0xFFEDFBF2),
+        icon: Icons.electrical_services_outlined,
+        onTap: openPinEcu,
+      ),
+      const HomeFeatureCard(
+        title: 'IMMO ID',
+        subtitle: 'Immobilizer dan smartkey',
+        accent: Color(0xFF239C9D),
+        background: Color(0xFFECFBFA),
+        icon: Icons.key_outlined,
+      ),
+    ];
     return Scaffold(
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 22, 24, 32),
-          children: [
-            Row(
-              children: [
-                RichText(
-                  text: const TextSpan(
-                    style: TextStyle(fontFamily: 'monospace'),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            final inset = width < 360 ? 12.0 : 16.0;
+            final contentWidth = (width - inset * 2)
+                .clamp(0.0, 620.0)
+                .toDouble();
+            final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+            // Two columns on normal phones. Large accessibility text or very
+            // narrow windows get one column rather than crushed descriptions.
+            final columns = contentWidth >= 310 && textScale <= 1.25 ? 2 : 1;
+            return SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(inset, 16, inset, 24),
+              child: Center(
+                child: SizedBox(
+                  width: contentWidth,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      TextSpan(
-                        text: 'ECU',
-                        style: TextStyle(
-                          color: Color(0xFFE84744),
-                          fontSize: 30,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1.2,
+                      const Text.rich(
+                        TextSpan(
+                          style: TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: .4,
+                          ),
+                          children: [
+                            TextSpan(
+                              text: 'ECU',
+                              style: TextStyle(color: Color(0xFFE84744)),
+                            ),
+                            TextSpan(
+                              text: 'PRO',
+                              style: TextStyle(color: Color(0xFF1D2230)),
+                            ),
+                          ],
                         ),
                       ),
-                      TextSpan(
-                        text: 'PRO',
+                      const SizedBox(height: 3),
+                      const Text(
+                        'SMART DIAGNOSTIC TOOL',
                         style: TextStyle(
-                          color: Color(0xFF1D2230),
-                          fontSize: 30,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1.2,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: 1.8,
+                          color: Color(0xFF4B5563),
                         ),
                       ),
+                      const SizedBox(height: 18),
+                      _StatusBanner(
+                        connected: connected,
+                        busy: busy,
+                        version: (device['version'] ?? '').toString(),
+                      ),
+                      const SizedBox(height: 20),
+                      const Text(
+                        'TOOLS',
+                        style: TextStyle(
+                          color: Color(0xFF208F91),
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 2.5,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      const Text(
+                        'Pilih fungsi yang ingin digunakan',
+                        style: TextStyle(
+                          color: Color(0xFF374151),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      for (var i = 0; i < cards.length; i += columns) ...[
+                        // Only the six small home cards use intrinsic height.
+                        // Both cards in each row stretch to the taller card.
+                        IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(child: cards[i]),
+                              if (columns == 2) ...[
+                                const SizedBox(width: 10),
+                                Expanded(child: cards[i + 1]),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (i + columns < cards.length)
+                          const SizedBox(height: 10),
+                      ],
+                      if (ecuDebug) ...[
+                        const SizedBox(height: 16),
+                        Text(
+                          'DEBUG: ${ecu['model'] ?? '—'}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF70757E),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
-                const Spacer(),
-                Container(
-                  width: 46,
-                  height: 46,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(23),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x12000000),
-                        blurRadius: 12,
-                        offset: Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: const Icon(
-                    Icons.bluetooth_audio,
-                    color: Color(0xFF377DFF),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 2),
-            const Text(
-              'SMART DIAGNOSTIC TOOL',
-              style: TextStyle(
-                letterSpacing: 3.2,
-                fontSize: 12,
-                color: Color(0xFF6C7078),
               ),
-            ),
-            const SizedBox(height: 22),
-            _StatusBanner(
-              connected: connected,
-              busy: busy,
-              status: status,
-              version: (device['version'] ?? '0.0.5').toString(),
-              onReconnect: onReconnect,
-            ),
-            const SizedBox(height: 28),
-            const Text(
-              'TOOLS',
-              style: TextStyle(
-                color: Color(0xFF37B9BC),
-                fontWeight: FontWeight.w800,
-                letterSpacing: 4,
-                fontSize: 16,
-              ),
-            ),
-            const Text(
-              'Pilih fungsi yang ingin digunakan',
-              style: TextStyle(
-                fontFamily: 'monospace',
-                color: Color(0xFF59606B),
-                fontSize: 12,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: HomeFeatureCard(
-                    title: 'DIAGNOSTIC',
-                    subtitle: 'Baca DTC,\nhapus error\ndan monitor',
-                    accent: const Color(0xFFF27882),
-                    background: const Color(0xFFFFF1F3),
-                    icon: Icons.health_and_safety_outlined,
-                    enabled: true,
-                    onTap: openDiagnostic,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: HomeFeatureCard(
-                    title: 'REMAP ECU',
-                    subtitle: 'Edit map,\nlimiter dan\nparameter',
-                    accent: const Color(0xFF8479FF),
-                    background: const Color(0xFFF7F5FF),
-                    icon: Icons.two_wheeler_outlined,
-                    enabled: false,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: HomeFeatureCard(
-                    title: 'UPDATE',
-                    subtitle: 'Update\nfirmware dan\npaket sistem',
-                    accent: const Color(0xFF6793FF),
-                    background: const Color(0xFFF1F6FF),
-                    icon: Icons.system_update_alt_outlined,
-                    enabled: false,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: HomeFeatureCard(
-                    title: 'ABOUT',
-                    subtitle: 'Informasi\ndevice,\nfirmware',
-                    accent: const Color(0xFFF0AA56),
-                    background: const Color(0xFFFFF8EF),
-                    icon: Icons.folder_outlined,
-                    enabled: true,
-                    onTap: openAbout,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: HomeFeatureCard(
-                    title: 'PIN ECU',
-                    subtitle: 'Referensi\npinout\nkonektor ECU',
-                    accent: const Color(0xFF47C47B),
-                    background: const Color(0xFFF1FFF6),
-                    icon: Icons.map_outlined,
-                    enabled: true,
-                    onTap: openPinEcu,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: HomeFeatureCard(
-                    title: 'IMMO ID',
-                    subtitle: 'Akses fungsi\nimmobilizer\ndan smartkey',
-                    accent: const Color(0xFF43C8CE),
-                    background: const Color(0xFFF0FFFF),
-                    icon: Icons.key_outlined,
-                    enabled: false,
-                  ),
-                ),
-              ],
-            ),
-            if (ecuDebug) ...[
-              const SizedBox(height: 28),
-              Text(
-                'DEBUG STATUS: ${ecu['model'] ?? '—'} / ${device['id'] ?? '—'}',
-                style: const TextStyle(fontSize: 12),
-              ),
-            ],
-          ],
+            );
+          },
         ),
       ),
     );
@@ -627,104 +960,86 @@ class _StatusBanner extends StatelessWidget {
   const _StatusBanner({
     required this.connected,
     required this.busy,
-    required this.status,
     required this.version,
-    required this.onReconnect,
   });
-
-  final bool connected;
-  final bool busy;
-  final String status;
+  final bool connected, busy;
   final String version;
-  final VoidCallback onReconnect;
 
   @override
   Widget build(BuildContext context) {
-    final color = connected ? const Color(0xFF37C8C5) : const Color(0xFFF3A84C);
+    final color = connected ? const Color(0xFF208F76) : const Color(0xFFAD741E);
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFFEFFCFB),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xFFC8ECEC), width: 2),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x10000000),
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
+        gradient: LinearGradient(
+          colors: connected
+              ? const [Color(0xFFE2F5EF), Color(0xFFF4FAF9)]
+              : const [Color(0xFFFFF4E2), Color(0xFFF8F7F4)],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withOpacity(.23)),
       ),
       child: Row(
         children: [
           Container(
-            width: 66,
-            height: 66,
+            width: 42,
+            height: 42,
             decoration: BoxDecoration(
-              color: const Color(0xFFFFF8E6),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFFECDDB0)),
+              color: color.withOpacity(.10),
+              borderRadius: BorderRadius.circular(13),
             ),
             child: Center(
               child: Container(
-                width: 18,
-                height: 18,
-                decoration: BoxDecoration(
-                  color: color,
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(color: color.withOpacity(0.45), blurRadius: 10),
-                  ],
-                ),
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
               ),
             ),
           ),
-          const SizedBox(width: 18),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  connected ? 'BLUETOOTH SIAP' : 'BLUETOOTH STANDBY',
+                  connected ? 'INTERFACE SIAP' : 'INTERFACE STANDBY',
                   style: TextStyle(
                     color: color,
-                    letterSpacing: 2,
-                    fontFamily: 'monospace',
+                    fontSize: 14,
                     fontWeight: FontWeight.w800,
-                    fontSize: 18,
+                    letterSpacing: .5,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 Text(
-                  status,
+                  connected
+                      ? 'Perangkat terhubung otomatis'
+                      : busy
+                      ? 'Menghubungkan perangkat...'
+                      : 'Menunggu perangkat menyala',
                   style: const TextStyle(
-                    fontFamily: 'monospace',
-                    color: Color(0xFF353842),
                     fontSize: 13,
-                    height: 1.15,
+                    height: 1.3,
+                    fontWeight: FontWeight.w500,
+                    color: Color(0xFF283342),
                   ),
                 ),
-                if (busy)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 10),
-                    child: LinearProgressIndicator(),
+                if (connected && version.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Firmware $version',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF46515F),
+                    ),
                   ),
+                ],
+                if (!connected && busy) ...[
+                  const SizedBox(height: 7),
+                  LinearProgressIndicator(minHeight: 2, color: color),
+                ],
               ],
             ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                connected ? 'BLE' : 'BT',
-                style: TextStyle(color: color, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 46),
-              Text(
-                version,
-                style: const TextStyle(color: Color(0xFF8B8F97), fontSize: 11),
-              ),
-            ],
           ),
         ],
       ),
@@ -740,112 +1055,137 @@ class HomeFeatureCard extends StatelessWidget {
     required this.accent,
     required this.background,
     required this.icon,
-    required this.enabled,
     this.onTap,
   });
-
-  final String title;
-  final String subtitle;
-  final Color accent;
-  final Color background;
+  final String title, subtitle;
+  final Color accent, background;
   final IconData icon;
-  final bool enabled;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final content = Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
+    final enabled = onTap != null;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      child: Material(
         color: background,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: accent.withOpacity(0.35), width: 2),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x10000000),
-            blurRadius: 10,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontFamily: 'monospace',
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1.2,
-              fontSize: 16,
-            ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Container(
-                width: 92,
-                height: 92,
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(enabled ? 0.65 : 0.5),
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: accent.withOpacity(0.5), width: 2),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: accent.withOpacity(.28)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(11),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    letterSpacing: .2,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF262B34),
+                  ),
                 ),
-                child: Icon(icon, size: 40, color: accent),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        height: 1.18,
-                        color: enabled
-                            ? const Color(0xFF434954)
-                            : const Color(0xFF9DA1A9),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Container(
-                          width: 56,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: accent,
-                            borderRadius: BorderRadius.circular(99),
+                    // Flex sizing reserves at least twice as much width for
+                    // description as for the icon, even on a narrow phone.
+                    Flexible(
+                      flex: 1,
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 46),
+                        width: double.infinity,
+                        child: AspectRatio(
+                          aspectRatio: 1,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: accent.withOpacity(.09),
+                              borderRadius: BorderRadius.circular(13),
+                              border: Border.all(
+                                color: accent.withOpacity(.24),
+                              ),
+                            ),
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(6),
+                                  child: Icon(
+                                    icon,
+                                    size: 28,
+                                    color: accent.withOpacity(enabled ? 1 : .6),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                        const Spacer(),
-                        Icon(
-                          Icons.arrow_forward_ios_rounded,
-                          color: accent.withOpacity(enabled ? 1 : 0.4),
-                          size: 18,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: Text(
+                        subtitle,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.25,
+                          fontWeight: FontWeight.w500,
+                          color: enabled
+                              ? const Color(0xFF283342)
+                              : const Color(0xFF566170),
                         ),
-                      ],
+                      ),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
-          if (!enabled) ...[
-            const SizedBox(height: 10),
-            const Text(
-              'Segera hadir',
-              style: TextStyle(fontSize: 11, color: Color(0xFF9AA0A8)),
+                const SizedBox(height: 9),
+                Row(
+                  children: [
+                    Container(
+                      width: 20,
+                      height: 3,
+                      decoration: BoxDecoration(
+                        color: accent.withOpacity(enabled ? 1 : .45),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: enabled
+                          ? const SizedBox.shrink()
+                          : const Text(
+                              'Segera hadir',
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                                color: Color(0xFF566170),
+                              ),
+                            ),
+                    ),
+                    if (enabled)
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: accent,
+                        size: 18,
+                      ),
+                  ],
+                ),
+              ],
             ),
-          ],
-        ],
+          ),
+        ),
       ),
-    );
-    return InkWell(
-      borderRadius: BorderRadius.circular(24),
-      onTap: enabled ? onTap : null,
-      child: content,
     );
   }
 }
@@ -871,20 +1211,18 @@ class DiagnosticMenuPage extends StatelessWidget {
           'DIAGNOSTIC',
           style: TextStyle(
             color: Color(0xFFE84744),
-            letterSpacing: 5,
-            fontFamily: 'monospace',
+            letterSpacing: 2,
             fontWeight: FontWeight.w800,
           ),
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(16),
         children: [
-          const Divider(),
           BrandCard(
             title: 'HONDA',
             subtitle: 'Diagnostic ECU Honda',
-            accent: const Color(0xFFF27882),
+            accent: const Color(0xFFB72D43),
             background: const Color(0xFFFFF0F2),
             logoText: 'HONDA',
             onTap: onOpenHonda,
@@ -893,14 +1231,14 @@ class DiagnosticMenuPage extends StatelessWidget {
           const BrandCard(
             title: 'YAMAHA',
             subtitle: 'Diagnostic ECU Yamaha',
-            accent: Color(0xFF6FA3F7),
+            accent: Color(0xFF245DA6),
             background: Color(0xFFF1F6FF),
             logoText: 'YAMAHA',
             enabled: false,
           ),
           const SizedBox(height: 28),
           Text(
-            connected ? 'BLE siap • $status' : 'BLE belum siap',
+            connected ? 'Interface siap • $status' : 'Interface belum siap',
             style: const TextStyle(fontSize: 12, color: Color(0xFF68707B)),
           ),
         ],
@@ -944,26 +1282,29 @@ class BrandCard extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              width: 88,
-              height: 88,
+              width: 58,
+              height: 58,
               decoration: BoxDecoration(
                 color: Colors.white.withOpacity(0.65),
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(color: accent.withOpacity(0.4)),
               ),
               child: Center(
-                child: Text(
-                  logoText,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: accent,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 18,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    logoText,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: accent,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 18),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -972,7 +1313,6 @@ class BrandCard extends StatelessWidget {
                     title,
                     style: TextStyle(
                       color: accent,
-                      fontFamily: 'monospace',
                       fontWeight: FontWeight.w800,
                       letterSpacing: 2.5,
                       fontSize: 18,
@@ -984,8 +1324,7 @@ class BrandCard extends StatelessWidget {
                     style: TextStyle(
                       color: enabled
                           ? const Color(0xFF454B56)
-                          : const Color(0xFF9BA0A8),
-                      fontFamily: 'monospace',
+                          : const Color(0xFF596373),
                       fontSize: 12,
                     ),
                   ),
@@ -996,7 +1335,7 @@ class BrandCard extends StatelessWidget {
                         'Next fitur',
                         style: TextStyle(
                           fontSize: 11,
-                          color: Color(0xFF9AA0A8),
+                          color: Color(0xFF596373),
                         ),
                       ),
                     ),
@@ -1048,11 +1387,11 @@ class HondaDiagnosticPage extends StatelessWidget {
         padding: const EdgeInsets.all(20),
         children: [
           _InfoPanel(
-            title: connected ? 'BLE CONNECTED' : 'BLE OFFLINE',
+            title: connected ? 'INTERFACE TERHUBUNG' : 'INTERFACE OFFLINE',
             subtitle: status,
             accent: connected
-                ? const Color(0xFF37C8C5)
-                : const Color(0xFFF3A84C),
+                ? const Color(0xFF147D70)
+                : const Color(0xFF996012),
           ),
           const SizedBox(height: 16),
           _CardPanel(
@@ -1063,7 +1402,11 @@ class HondaDiagnosticPage extends StatelessWidget {
               'ECM ID: ${ecu['rawId'] ?? '—'}\n'
               'Flash Driver: ${ecu['flashDriver'] ?? '—'}\n'
               'Size: ${ecu['sizeKB'] ?? '—'} KB',
-              style: const TextStyle(fontFamily: 'monospace', height: 1.45),
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                height: 1.45,
+              ),
             ),
           ),
           const SizedBox(height: 16),
@@ -1105,7 +1448,7 @@ class HondaDiagnosticPage extends StatelessWidget {
             child: dtcs.isEmpty
                 ? const Text(
                     'Belum ada data DTC',
-                    style: TextStyle(fontFamily: 'monospace'),
+                    style: TextStyle(fontWeight: FontWeight.w500),
                   )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1115,7 +1458,7 @@ class HondaDiagnosticPage extends StatelessWidget {
                           padding: const EdgeInsets.only(bottom: 6),
                           child: Text(
                             '${d['code'] ?? 'DTC'} - ${d['desc'] ?? d['description'] ?? ''}',
-                            style: const TextStyle(fontFamily: 'monospace'),
+                            style: const TextStyle(fontWeight: FontWeight.w500),
                           ),
                         ),
                     ],
@@ -1152,28 +1495,34 @@ class AboutPage extends StatelessWidget {
             title: connected ? 'DEVICE READY' : 'DEVICE STANDBY',
             subtitle: status,
             accent: connected
-                ? const Color(0xFF37C8C5)
-                : const Color(0xFFF3A84C),
+                ? const Color(0xFF147D70)
+                : const Color(0xFF996012),
           ),
           const SizedBox(height: 16),
           _CardPanel(
             title: 'APP INFO',
             child: const Text(
               'Nama aplikasi: ECUPRO\n'
-              'Mode komunikasi: BLE direct connect\n'
+              'Koneksi: Otomatis\n'
               'Fitur aktif: Diagnostic, About, PIN ECU',
-              style: TextStyle(fontFamily: 'monospace', height: 1.45),
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                height: 1.45,
+              ),
             ),
           ),
           const SizedBox(height: 16),
           _CardPanel(
             title: 'FIRMWARE INFO',
             child: Text(
-              'Protocol: ${device['protocol'] ?? '—'}\n'
               'Firmware: ${device['version'] ?? '—'}\n'
-              'Device ID: ${device['id'] ?? '—'}\n'
               'Connected: ${connected ? 'YES' : 'NO'}',
-              style: const TextStyle(fontFamily: 'monospace', height: 1.45),
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                height: 1.45,
+              ),
             ),
           ),
           const SizedBox(height: 16),
@@ -1183,7 +1532,11 @@ class AboutPage extends StatelessWidget {
               'Model: ${ecu['model'] ?? '—'}\n'
               'Part: ${ecu['part'] ?? '—'}\n'
               'ECM ID: ${ecu['rawId'] ?? '—'}',
-              style: const TextStyle(fontFamily: 'monospace', height: 1.45),
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                height: 1.45,
+              ),
             ),
           ),
         ],
@@ -1192,37 +1545,835 @@ class AboutPage extends StatelessWidget {
   }
 }
 
+// PIN ECU V0.8: independent Flutter UI; reference data recovered from
+// FLASHPRO.apk classes2.dex, PinEcuPageKt.HondaPinPage / YamahaPinPage.
+// These references have NOT been verified against manufacturer service manuals.
 class PinEcuPage extends StatelessWidget {
   const PinEcuPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('PIN ECU'), centerTitle: true),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: const [
-          _CardPanel(
-            title: 'HONDA 4P / DLC',
-            child: Text(
-              'Referensi pinout belum diverifikasi. Gunakan diagram servis sesuai model ECU.',
-              style: TextStyle(fontFamily: 'monospace', height: 1.45),
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xFFF4F5F9),
+    appBar: _PinHeader(title: 'PIN ECU'),
+    body: ListView(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+      children: [
+        const Text('PILIH MEREK', style: _pinCaption),
+        const SizedBox(height: 14),
+        for (final honda in [true, false]) ...[
+          _PinSurface(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => _PinBrandPage(honda: honda)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _PinDash(color: honda ? _pinHonda : _pinYamaha),
+                    const SizedBox(height: 12),
+                    Text(
+                      honda ? 'HONDA' : 'YAMAHA',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF172032),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      honda
+                          ? 'Referensi pin ECM Honda'
+                          : 'Referensi pin ECU Yamaha',
+                      style: _pinBody,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${(honda ? _hondaPins : _yamahaPins).length} tipe konektor ${honda ? 'ECM' : 'ECU'} tersedia',
+                      style: _pinBody.copyWith(
+                        fontSize: 12,
+                        color: const Color(0xFF46515F),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'LIHAT REFERENSI  ›',
+                      style: _pinCaption.copyWith(
+                        color: honda ? _pinHonda : _pinYamaha,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
-          SizedBox(height: 16),
-          _CardPanel(
-            title: 'CATATAN',
-            child: Text(
-              'Halaman ini sementara berisi referensi dasar pinout.\n'
-              'Gambar konektor dan database model ECU bisa ditambah di update berikutnya.',
-              style: TextStyle(fontFamily: 'monospace', height: 1.45),
-            ),
-          ),
+          const SizedBox(height: 14),
         ],
+      ],
+    ),
+  );
+}
+
+const _pinHonda = Color(0xFFCC383C);
+const _pinYamaha = Color(0xFF2566AD);
+const _pinCaption = TextStyle(
+  fontSize: 12,
+  fontWeight: FontWeight.w700,
+  letterSpacing: .9,
+  color: Color(0xFF46515F),
+);
+const _pinBody = TextStyle(
+  fontSize: 14,
+  fontWeight: FontWeight.w500,
+  height: 1.35,
+  color: Color(0xFF283342),
+);
+const _pinColors = <String, Color>{
+  '12V': Color(0xFFE33439),
+  '12V B+': Color(0xFFE33439),
+  '12V IGP': Color(0xFFFF646D),
+  'GND': Color(0xFF191C20),
+  'K-Line': Color(0xFFFFD000),
+  'CAN-H': Color(0xFF1678DF),
+  'CAN-L': Color(0xFF9EA4A9),
+  'IMMO': Color(0xFF159A61),
+};
+
+class _PinHeader extends StatelessWidget implements PreferredSizeWidget {
+  const _PinHeader({required this.title});
+  final String title;
+  @override
+  Size get preferredSize => const Size.fromHeight(76);
+  @override
+  Widget build(BuildContext context) => AppBar(
+    backgroundColor: const Color(0xFF151D2D),
+    foregroundColor: Colors.white,
+    surfaceTintColor: Colors.transparent,
+    toolbarHeight: 76,
+    elevation: 0,
+    titleSpacing: 4,
+    leading: Padding(
+      padding: const EdgeInsets.all(8),
+      child: IconButton(
+        tooltip: 'Kembali',
+        onPressed: () => Navigator.of(context).maybePop(),
+        icon: const Icon(Icons.chevron_left_rounded, size: 29),
+      ),
+    ),
+    title: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontWeight: FontWeight.w800,
+            fontSize: 19,
+            letterSpacing: 1.7,
+          ),
+        ),
+        const SizedBox(height: 3),
+        const Text(
+          'REFERENSI KONEKTOR',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: Color(0xFFD1D9E6),
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
+            letterSpacing: .8,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _PinSurface extends StatelessWidget {
+  const _PinSurface({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.white,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(20),
+      side: const BorderSide(color: Color(0xFFE1E4E9)),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: child,
+  );
+}
+
+class _PinDash extends StatelessWidget {
+  const _PinDash({required this.color});
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 38,
+    height: 4,
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.circular(8),
+    ),
+  );
+}
+
+class _PinProfile {
+  const _PinProfile(
+    this.title,
+    this.total,
+    this.columns,
+    this.reversed,
+    this.alpha,
+    this.pins,
+    this.models,
+  );
+  final String title;
+  final int total, columns;
+  final bool reversed, alpha;
+  final Map<String, List<int>> pins;
+  final List<String> models;
+  String label(int n) => alpha ? 'A$n' : '$n';
+  Color color(int n) {
+    for (final e in pins.entries) {
+      if (e.value.contains(n)) return _pinColors[e.key]!;
+    }
+    return const Color(0xFFCFD5DA);
+  }
+}
+
+class _PinBrandPage extends StatelessWidget {
+  const _PinBrandPage({required this.honda});
+  final bool honda;
+  @override
+  Widget build(BuildContext context) {
+    final profiles = honda ? _hondaPins : _yamahaPins;
+    final accent = honda ? _pinHonda : _pinYamaha;
+    final legend = honda
+        ? ['12V', 'GND', 'K-Line']
+        : ['12V B+', '12V IGP', 'GND', 'K-Line', 'CAN-H', 'CAN-L', 'IMMO'];
+    return Scaffold(
+      backgroundColor: const Color(0xFFF4F5F9),
+      appBar: _PinHeader(title: honda ? 'HONDA PIN ECM' : 'YAMAHA PIN ECU'),
+      body: ListView.separated(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        itemCount: profiles.length + 1,
+        separatorBuilder: (_, __) => const SizedBox(height: 14),
+        itemBuilder: (context, index) {
+          if (index != 0)
+            return _PinProfileCard(
+              profile: profiles[index - 1],
+              accent: accent,
+            );
+          return _PinSurface(
+            child: Padding(
+              padding: const EdgeInsets.all(15),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('KETERANGAN PIN', style: _pinCaption),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 13,
+                    runSpacing: 9,
+                    children: [
+                      for (final role in legend) _PinLegend(role: role),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Divider(height: 1),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Cocokkan kode ECU, orientasi konektor dan pin dengan manual servis sebelum memberi tegangan 12V. Referensi belum diverifikasi.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      height: 1.4,
+                      color: Color(0xFF46515F),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }
 }
+
+class _PinLegend extends StatelessWidget {
+  const _PinLegend({required this.role, this.pin});
+  final String role;
+  final String? pin;
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: pin == null ? 20 : 9,
+        height: pin == null ? 4 : 9,
+        decoration: BoxDecoration(
+          color: _pinColors[role],
+          borderRadius: BorderRadius.circular(3),
+        ),
+      ),
+      const SizedBox(width: 5),
+      Text(
+        pin == null ? role.toUpperCase() : '$role: $pin',
+        style: _pinBody.copyWith(fontSize: 13),
+      ),
+    ],
+  );
+}
+
+class _PinProfileCard extends StatelessWidget {
+  const _PinProfileCard({required this.profile, required this.accent});
+  final _PinProfile profile;
+  final Color accent;
+  @override
+  Widget build(BuildContext context) => _PinSurface(
+    child: Padding(
+      padding: const EdgeInsets.all(15),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            profile.title,
+            style: TextStyle(
+              color: accent,
+              fontSize: 15,
+              letterSpacing: .25,
+              fontWeight: FontWeight.w700,
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Divider(height: 1),
+          const SizedBox(height: 12),
+          _PinConnectorGrid(profile: profile),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              for (final role in _pinColors.keys)
+                for (final n in profile.pins[role] ?? const <int>[])
+                  _PinLegend(
+                    role: role,
+                    pin: profile.alpha ? profile.label(n) : 'Pin $n',
+                  ),
+            ],
+          ),
+          if (profile.models.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Divider(height: 1),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final model in profile.models)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: accent.withOpacity(.07),
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    child: Text(model, style: _pinBody.copyWith(fontSize: 13)),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+class _PinConnectorGrid extends StatelessWidget {
+  const _PinConnectorGrid({required this.profile});
+  final _PinProfile profile;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      // Keep actual column order. On exceptionally narrow screens, scroll only
+      // the connector drawing rather than wrapping or renumbering its pins.
+      const gap = 2.0;
+      final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+      final minCell = (profile.alpha ? 29.0 : 21.0) * scale.clamp(1.0, 2.0);
+      final minWidth = minCell * profile.columns + gap * (profile.columns - 1);
+      final scroll = minWidth > constraints.maxWidth;
+      final width = scroll ? minWidth : constraints.maxWidth;
+      final cell = ((width - gap * (profile.columns - 1)) / profile.columns)
+          .clamp(1.0, 44.0)
+          .toDouble();
+      final height = cell.clamp(26.0, 44.0).toDouble();
+      final rows = <Widget>[];
+      for (var start = 1; start <= profile.total; start += profile.columns) {
+        final numbers = <int>[
+          for (
+            var n = start;
+            n < start + profile.columns && n <= profile.total;
+            n++
+          )
+            n,
+        ];
+        final ordered = profile.reversed ? numbers.reversed.toList() : numbers;
+        rows.add(
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < ordered.length; i++) ...[
+                if (i != 0) const SizedBox(width: gap),
+                _pinCell(ordered[i], cell, height),
+              ],
+            ],
+          ),
+        );
+        if (start + profile.columns <= profile.total)
+          rows.add(const SizedBox(height: gap));
+      }
+      final grid = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: rows,
+      );
+      if (!scroll) return grid;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SingleChildScrollView(scrollDirection: Axis.horizontal, child: grid),
+          const SizedBox(height: 6),
+          const Text(
+            'Geser diagram ke samping untuk melihat semua pin.',
+            style: TextStyle(fontSize: 12, color: Color(0xFF46515F)),
+          ),
+        ],
+      );
+    },
+  );
+
+  Widget _pinCell(int n, double width, double height) {
+    final color = profile.color(n);
+    // Select the higher-contrast black/white foreground for every pin.
+    final fg = color.computeLuminance() < .179
+        ? Colors.white
+        : const Color(0xFF101010);
+    final roles = profile.pins.entries
+        .where((e) => e.value.contains(n))
+        .map((e) => e.key)
+        .join(', ');
+    return Semantics(
+      label: 'Pin ${profile.label(n)}${roles.isEmpty ? '' : ', $roles'}',
+      child: Container(
+        width: width,
+        height: height,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(4),
+        ),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.all(2),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            profile.label(n),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: fg,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+const _hondaPins = <_PinProfile>[
+  _PinProfile(
+    "39 PIN — VARIO 125/160",
+    39,
+    13,
+    false,
+    false,
+    {
+      "12V": [6],
+      "GND": [4],
+      "K-Line": [18],
+    },
+    ["K2VG-N32", "K2VG-N42", "K2VG-N11", "K2SA-N01", "K2SA-N02"],
+  ),
+  _PinProfile(
+    "33 PIN — ALL KEIHIN TIPE 1",
+    33,
+    11,
+    false,
+    false,
+    {
+      "12V": [1],
+      "GND": [2],
+      "K-Line": [30],
+    },
+    [
+      "REVO FI",
+      "BLADE FI",
+      "BEAT FI",
+      "VARIO 110 FI",
+      "SUPRA X 125 FI",
+      "VERSA FI",
+      "CRF",
+      "CB150R",
+      "MEGA PRO FI",
+    ],
+  ),
+  _PinProfile(
+    "39 PIN — BEAT NEW K1A / GENIO K0J",
+    39,
+    13,
+    false,
+    false,
+    {
+      "12V": [10],
+      "GND": [27],
+      "K-Line": [37],
+    },
+    [
+      "K1AA-N01",
+      "K1AA-N02",
+      "K1AA-N03",
+      "K1AA-N13",
+      "K0J-N01",
+      "K0J-N71",
+      "K0J-N11",
+      "K0J-N61",
+    ],
+  ),
+  _PinProfile(
+    "33 PIN — SHINDENGEN PCX/ADV 150",
+    33,
+    11,
+    false,
+    false,
+    {
+      "12V": [32],
+      "GND": [17],
+      "K-Line": [28],
+    },
+    ["PCX 150", "ADV 150"],
+  ),
+  _PinProfile(
+    "39 PIN — SCOOPY / PCX / ADV 160",
+    39,
+    13,
+    false,
+    false,
+    {
+      "12V": [10],
+      "GND": [14],
+      "K-Line": [37],
+    },
+    [
+      "K2F-N11",
+      "K2F-N91",
+      "K2F-N81",
+      "K2F-NC1",
+      "K1ZG-N21",
+      "K1ZG-N41",
+      "K1ZG-N31",
+      "K1ZG-N51",
+      "K0W-NA1",
+    ],
+  ),
+  _PinProfile(
+    "33 PIN — KEIHIN TIPE 2",
+    33,
+    11,
+    false,
+    false,
+    {
+      "12V": [8],
+      "GND": [4],
+      "K-Line": [31],
+    },
+    [
+      "BEAT Device K25G-601",
+      "BEAT Device K25G-611",
+      "BEAT Device K81A-N02",
+      "BEAT STREET K81A-N52",
+      "BEAT Device K81A-N12",
+      "SCOOPY Device K93-N01",
+    ],
+  ),
+  _PinProfile(
+    "33 PIN — SHINDENGEN VARIO 125 KZR",
+    33,
+    11,
+    false,
+    false,
+    {
+      "12V": [4],
+      "GND": [33],
+      "K-Line": [29],
+    },
+    ["KZRA-601", "KZRA-651", "KZRA-811", "KZRA-B31", "KZRA-B21"],
+  ),
+  _PinProfile(
+    "33 PIN — SHINDENGEN VARIO 125/150 (A)",
+    33,
+    11,
+    false,
+    false,
+    {
+      "12V": [27],
+      "GND": [15],
+      "K-Line": [14],
+    },
+    ["K59J-A71", "K60R-B61", "K60R-B71"],
+  ),
+  _PinProfile(
+    "33 PIN — SHINDENGEN VARIO 125/150 (B)",
+    33,
+    11,
+    false,
+    false,
+    {
+      "12V": [27],
+      "GND": [15],
+      "K-Line": [18],
+    },
+    [
+      "K59A-A01",
+      "K59A-A11",
+      "K59F-A01",
+      "K60K-B21",
+      "K60K-B51",
+      "K60A-B01",
+      "K60A-B11",
+    ],
+  ),
+];
+
+const _yamahaPins = <_PinProfile>[
+  _PinProfile(
+    "ECU FZ150 / R15V2 / VIXION 2013-2015",
+    33,
+    11,
+    true,
+    false,
+    {
+      "12V B+": [6],
+      "K-Line": [26],
+      "GND": [7],
+    },
+    ["2PK0", "2TP0"],
+  ),
+  _PinProfile(
+    "ECU XMAX 300 2021-2025",
+    39,
+    13,
+    true,
+    false,
+    {
+      "12V B+": [18],
+      "12V IGP": [15],
+      "CAN-H": [17],
+      "CAN-L": [29],
+      "IMMO": [23],
+      "GND": [32],
+    },
+    ["BJJ1", "BMK1", "BBS1"],
+  ),
+  _PinProfile(
+    "ECU MIO 2018-2022",
+    24,
+    8,
+    false,
+    false,
+    {
+      "12V B+": [13],
+      "K-Line": [21],
+      "GND": [9, 24],
+    },
+    ["2PH1", "2PH0"],
+  ),
+  _PinProfile(
+    "ECU TMAX / R3 2015-2017",
+    34,
+    17,
+    true,
+    false,
+    {
+      "12V B+": [15],
+      "K-Line": [6],
+      "GND": [11],
+    },
+    ["2PW", "B02", "2MS"],
+  ),
+  _PinProfile(
+    "ECU JANUS 2017-2022",
+    33,
+    11,
+    true,
+    false,
+    {
+      "12V B+": [27],
+      "IMMO": [26],
+      "GND": [9],
+    },
+    ["BJ72", "BJ71"],
+  ),
+  _PinProfile(
+    "ECU SIRIUS 2015-2018",
+    33,
+    11,
+    true,
+    false,
+    {
+      "12V B+": [6],
+      "K-Line": [26],
+      "GND": [7],
+    },
+    ["1FC0"],
+  ),
+  _PinProfile(
+    "ECU EXCITER / MX KING 150 — 2015-2018",
+    33,
+    11,
+    true,
+    false,
+    {
+      "12V IGP": [29],
+      "K-Line": [26],
+      "GND": [17],
+    },
+    ["2ND0", "2PV0"],
+  ),
+  _PinProfile(
+    "ECU EXCITER / MX KING 150 — 2019-2020",
+    39,
+    13,
+    true,
+    false,
+    {
+      "12V B+": [11],
+      "12V IGP": [10],
+      "K-Line": [7],
+      "GND": [9],
+    },
+    ["2ND2", "2PV1"],
+  ),
+  _PinProfile(
+    "ECU EXCITER / MX KING 155 — 2021-2024",
+    48,
+    16,
+    true,
+    false,
+    {
+      "12V B+": [42],
+      "12V IGP": [10],
+      "K-Line": [37],
+      "IMMO": [27],
+      "GND": [38],
+    },
+    ["B5V0", "B5V1", "BK60", "BNV0"],
+  ),
+  _PinProfile(
+    "ECU NVX / AEROX 2016-2020",
+    48,
+    16,
+    false,
+    false,
+    {
+      "12V B+": [47],
+      "12V IGP": [33],
+      "IMMO": [40],
+      "GND": [7],
+    },
+    ["B63", "B64", "B65", "BF6", "B6H", "B1T"],
+  ),
+  _PinProfile(
+    "ECU NVX / AEROX / NMAX Y-CONNECT 2021-2025",
+    48,
+    16,
+    false,
+    false,
+    {
+      "12V B+": [47],
+      "12V IGP": [33],
+      "CAN-H": [16],
+      "CAN-L": [32],
+      "IMMO": [40],
+      "GND": [38],
+    },
+    ["B6Y", "B9Y", "BAL", "BBP", "BBB", "BBD", "BNN", "BLS", "BTE"],
+  ),
+  _PinProfile(
+    "ECU FREEGO / GRANDE 125 — 2019-2021",
+    39,
+    13,
+    true,
+    true,
+    {
+      "12V B+": [27],
+      "K-Line": [36],
+      "IMMO": [4],
+      "GND": [1],
+    },
+    ["B8A0", "B8A1", "B4U1"],
+  ),
+  _PinProfile(
+    "ECU GRANDE 125 Y-CONNECT — 2023-2025",
+    39,
+    13,
+    true,
+    true,
+    {
+      "12V B+": [27],
+      "CAN-H": [4],
+      "CAN-L": [30],
+      "IMMO": [37],
+      "GND": [1],
+    },
+    ["BJK1", "BKF1", "BEJ0"],
+  ),
+  _PinProfile(
+    "ECU PG-1 2024",
+    33,
+    11,
+    true,
+    false,
+    {
+      "12V B+": [22],
+      "K-Line": [24],
+      "GND": [3],
+    },
+    ["BNS", "BCA", "B6F"],
+  ),
+  _PinProfile(
+    "ECU NMAX / XMAX / R15V3 — 2017-2020",
+    48,
+    16,
+    false,
+    false,
+    {
+      "12V B+": [39],
+      "12V IGP": [7],
+      "K-Line": [44],
+      "IMMO": [22],
+      "GND": [43],
+    },
+    ["B740", "B741", "BV30", "BV40", "2DP1", "2DP0", "BK30"],
+  ),
+];
 
 class _InfoPanel extends StatelessWidget {
   const _InfoPanel({
@@ -1251,7 +2402,6 @@ class _InfoPanel extends StatelessWidget {
             title,
             style: TextStyle(
               color: accent,
-              fontFamily: 'monospace',
               fontSize: 18,
               letterSpacing: 2,
               fontWeight: FontWeight.w800,
@@ -1260,7 +2410,7 @@ class _InfoPanel extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             subtitle,
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
           ),
         ],
       ),
@@ -1295,7 +2445,6 @@ class _CardPanel extends StatelessWidget {
           Text(
             title,
             style: const TextStyle(
-              fontFamily: 'monospace',
               fontWeight: FontWeight.w800,
               letterSpacing: 2,
             ),
@@ -1328,10 +2477,21 @@ class _ValueChip extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(fontSize: 10, color: Color(0xFF70757E)),
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: Color(0xFF46515F),
+            ),
           ),
           const SizedBox(height: 2),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w700)),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF172032),
+            ),
+          ),
         ],
       ),
     );

@@ -247,6 +247,10 @@
  /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/esp_rom/include/esp_rom_md5.h \
  /home/rnd/.platformio/packages/framework-arduinoespressif32/libraries/SPIFFS/src/SPIFFS.h \
  /home/rnd/.platformio/packages/framework-arduinoespressif32/libraries/FS/src/FS.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/app_update/include/esp_ota_ops.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/bootloader_support/include/esp_image_format.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/bootloader_support/include/esp_flash_partitions.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/bootloader_support/include/esp_app_format.h \
  /home/rnd/.platformio/packages/framework-arduinoespressif32/libraries/Wire/src/Wire.h \
  /home/rnd/.platformio/packages/framework-arduinoespressif32/cores/esp32/esp32-hal.h \
  /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/mbedtls/include/mbedtls/base64.h \

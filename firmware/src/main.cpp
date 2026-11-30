@@ -9,15 +9,19 @@
 #include <Update.h>
 #include <SPIFFS.h>
 #include <esp_partition.h>
+#include <esp_ota_ops.h>
 #include <Wire.h>
 #include <mbedtls/base64.h>
 #include <mbedtls/sha256.h>
 #include <mbedtls/version.h>
 
+// The diagnostic dispatcher has large local buffers and invokes BLE/OTA routines.
+SET_LOOP_TASK_STACK_SIZE(16384);
+
 // ==========================================
 // KONFIGURASI PIN, VERSI, CHIP ID & MODE BENCH
 // ==========================================
-#define FIRMWARE_VERSION        "0.0.6.0"
+#define FIRMWARE_VERSION        "0.0.10.1"
 static const char* BT_DEVICE_NAME = "Node";
 #define FALLBACK_CHIP_ID        "UNINITIALIZED"
 
@@ -2240,6 +2244,110 @@ static void obdDtc(){JsonDocument d;d["type"]="obd2_dtc_result";JsonArray codes=
 static void obdVin(){JsonDocument d;d["type"]="obd2_vin_result";ObdPacket p[12];size_t n=obdRequest(9,2,p,12);String vin;uint8_t seq=1;bool valid=n>0;for(size_t j=0;j<n&&valid;j++){if(p[j].len<4||p[j].data[2]!=seq++){valid=false;break;}for(size_t k=3;k<p[j].len;k++){char c=char(p[j].data[k]);if(c==0&&vin.length()==0)continue;if(!((c>='0'&&c<='9')||(c>='A'&&c<='Z'))||c=='I'||c=='O'||c=='Q'){valid=false;break;}vin+=c;}}valid=valid&&vin.length()==17;d["ok"]=valid;d["vin"]=valid?vin:String("");if(!valid)d["error"]="VIN not supported or incomplete";sendJson(d);}
 static void obdLiveTick(){static uint8_t slot=0;const uint8_t pids[]={0x0C,0x0D,0x05,0x0F,0x11,0x0B,0x04};const char*names[]={"rpm","speed","ect","iat","tps","map","load"};unsigned k=slot++%7;ObdPacket p[2];if(!obdRequest(1,pids[k],p,2)||p[0].len<(k==0?4:3))return;float a=p[0].data[2];JsonDocument d;d["type"]="obd2_live_data";obdLiveValues[k]=k==0?(a*256+p[0].data[3])/4:k==2||k==3?a-40:k==4||k==6?a*100/255:a;obdLiveMask|=uint8_t(1u<<k);for(unsigned i=0;i<7;i++)if(obdLiveMask&(1u<<i))d[names[i]]=obdLiveValues[i];d["pid"]=pids[k];d["protocol"]=obdName();sendJson(d);}
 
+
+// Local application-image update only. BOOT button authorizes one transfer.
+// No ECU programming, partition-table or bootloader update through this path.
+#if CONFIG_IDF_TARGET_ESP32C3
+static constexpr int FP_UPDATE_BUTTON=9;
+static constexpr uint16_t FP_CHIP_CODE=5;
+static constexpr const char* FP_CHIP_NAME="ESP32-C3";
+#elif CONFIG_IDF_TARGET_ESP32S3
+static constexpr int FP_UPDATE_BUTTON=0;
+static constexpr uint16_t FP_CHIP_CODE=9;
+static constexpr const char* FP_CHIP_NAME="ESP32-S3";
+#else
+static constexpr int FP_UPDATE_BUTTON=0;
+static constexpr uint16_t FP_CHIP_CODE=0;
+static constexpr const char* FP_CHIP_NAME="ESP32";
+#endif
+static constexpr size_t FW_LEGACY_CHUNK_SIZE = 256;
+static constexpr size_t FW_FAST_CHUNK_SIZE = 1024;
+static size_t fwChunkSize = FW_LEGACY_CHUNK_SIZE;
+static bool fwActive=false, fwArmed=false, fwPressed=false, fwButtonReady=false;
+static uint32_t fwArmAt=0, fwPressAt=0, fwLast=0, fwEpoch=0;
+static uint32_t fwSize=0, fwReceived=0, fwSeq=0, fwExpected=0, fwCrc=0xffffffffUL;
+static esp_ota_handle_t fwHandle=0;
+static const esp_partition_t* fwPartition=nullptr;
+static bool fwRestartPending=false;
+static uint32_t fwRestartAt=0;
+static const esp_partition_t* fwNextSlot(){
+    const auto* next=esp_ota_get_next_update_partition(nullptr);
+    const auto* current=esp_ota_get_running_partition();
+    return next && current && next->address!=current->address ? next : nullptr;
+}
+static void fwReply(const char* type,bool ok,const String& error="") {
+    JsonDocument r; r["type"]=type;r["ok"]=ok;
+    if(error.length())r["error"]=error;
+    sendJson(r);
+}
+static void fwAbort(const String& error,bool notify=true){
+    if(fwActive)esp_ota_abort(fwHandle);
+    fwActive=false;fwHandle=0;fwArmed=false;fwPartition=nullptr;
+    if(notify)fwReply("fw_result",false,error);
+}
+static bool fwIsArmed(){return fwArmed && SerialBT.hasClient() && fwEpoch==fpBtEpoch.load() && millis()-fwArmAt<60000 && digitalRead(FP_UPDATE_BUTTON)==HIGH;}
+static void fwButtonTick(){
+    if(!SerialBT.hasClient()||fwActive||isUploading||fwRestartPending){fwPressed=false;fwButtonReady=false;return;}
+    if(digitalRead(FP_UPDATE_BUTTON)==HIGH){
+        if(fwPressed && millis()-fwPressAt>=2000){fwArmed=true;fwArmAt=millis();fwEpoch=fpBtEpoch.load();}
+        fwPressed=false;fwButtonReady=true;
+    }else if(fwButtonReady && !fwPressed){fwPressed=true;fwPressAt=millis();}
+    if(fwArmed && millis()-fwArmAt>=60000)fwArmed=false;
+}
+static void fwCommand(const String& cmd,JsonDocument& doc){
+    if(cmd=="fw_status"){
+        JsonDocument r;r["type"]="fw_status";r["ok"]=true;r["armed"]=fwIsArmed();r["active"]=fwActive;
+        const auto* slot=fwNextSlot();r["maxSize"]=slot?slot->size:0;r["chip"]=FP_CHIP_NAME;r["chipCode"]=FP_CHIP_CODE;sendJson(r);return;
+    }
+    if(cmd=="fw_cancel"){fwAbort("Update dibatalkan");return;}
+    if(cmd=="fw_start"){
+        if(fwActive||isUploading||fwRestartPending||fpRecoveryRequired||fpAwaitReconnect){fwReply("fw_ready",false,"Interface sibuk atau perlu recovery");return;}
+        if(!fwIsArmed()){fwReply("fw_ready",false,"Tahan BOOT 2 detik lalu lepaskan");return;}
+        fwArmed=false;
+        const auto* slot=fwNextSlot();
+        const uint32_t size=doc["size"]|0u;
+        const size_t requestedChunkSize=doc["chunkSize"]|FW_LEGACY_CHUNK_SIZE;
+        String target=doc["target_id"]|"";
+        if(!slot||size<256||size>slot->size||!doc["crc32"].is<uint32_t>()||target!=deviceUniqueId){fwReply("fw_ready",false,"Slot, ukuran, CRC atau target tidak valid");return;}
+        hondaLiveActive=false;hondaDiagSensorActive=false;ymhLiveActive=false;autoMapActive=false;obdStop();
+        fpWaitWrite=false;binUploadVerified=false;detectedEcuId="";
+        fwEpoch=fpBtEpoch.load();
+        esp_err_t err=esp_ota_begin(slot,size,&fwHandle);
+        if(err!=ESP_OK){fwReply("fw_ready",false,String(esp_err_to_name(err)));return;}
+        fwActive=true;fwPartition=slot;fwSize=size;fwReceived=0;fwSeq=0;fwExpected=doc["crc32"].as<uint32_t>();fwCrc=0xffffffffUL;fwLast=millis();
+        fwChunkSize = requestedChunkSize == FW_FAST_CHUNK_SIZE ? FW_FAST_CHUNK_SIZE : FW_LEGACY_CHUNK_SIZE;
+        JsonDocument r;r["type"]="fw_ready";r["ok"]=true;r["chunkSize"]=fwChunkSize;r["slot"]=slot->label;sendJson(r);return;
+    }
+    if(!fwActive||fwEpoch!=fpBtEpoch.load()){if(fwActive)fwAbort("Sesi interface berubah");else fwReply("fw_result",false,"Tidak ada transfer aktif");return;}
+    fwLast=millis();
+    if(cmd=="fw_chunk"){
+        const int seq=doc["seq"]|-1;
+        const String data=doc["data"]|"";
+        uint8_t buf[FW_FAST_CHUNK_SIZE];
+        const size_t expected=std::min<size_t>(fwSize-fwReceived, fwChunkSize);
+        const size_t n=decodeBase64(data,buf,fwChunkSize);
+        if(seq<0||uint32_t(seq)!=fwSeq||!expected||n!=expected){fwAbort("Urutan atau panjang data tidak valid");return;}
+        // ESP image header (24 bytes), segment header (8 bytes), app descriptor.
+        if(!fwReceived && (n<36||buf[0]!=0xe9||buf[1]==0||buf[1]>16||uint16_t(buf[12]|(uint16_t(buf[13])<<8))!=FP_CHIP_CODE||buf[32]!=0x32||buf[33]!=0x54||buf[34]!=0xcd||buf[35]!=0xab)){fwAbort("Bukan application BIN untuk tipe chip ini");return;}
+        const esp_err_t err=esp_ota_write(fwHandle,buf,n);
+        if(err!=ESP_OK){fwAbort(String(esp_err_to_name(err)));return;}
+        fwCrc=binCrc32Update(fwCrc,buf,n);fwReceived+=n;++fwSeq;
+        JsonDocument r;r["type"]="fw_ack";r["ok"]=true;r["seq"]=seq;r["received"]=fwReceived;sendJson(r);return;
+    }
+    if(cmd=="fw_end"){
+        if(fwReceived!=fwSize||(fwCrc^0xffffffffUL)!=fwExpected){fwAbort("Ukuran atau CRC32 tidak cocok");return;}
+        const auto* slot=fwPartition;
+        esp_err_t err=esp_ota_end(fwHandle);fwActive=false;fwHandle=0;fwPartition=nullptr;
+        if(err!=ESP_OK){fwReply("fw_result",false,String(esp_err_to_name(err)));return;}
+        if(fwEpoch!=fpBtEpoch.load()||!SerialBT.hasClient()){fwReply("fw_result",false,"Sesi terputus sebelum aktivasi");return;}
+        err=esp_ota_set_boot_partition(slot);
+        if(err!=ESP_OK){fwReply("fw_result",false,String(esp_err_to_name(err)));return;}
+        fwRestartPending=true;fwRestartAt=millis();
+        JsonDocument r;r["type"]="fw_result";r["ok"]=true;r["slot"]=slot->label;sendJson(r);return;
+    }
+    fwAbort("Perintah update tidak valid");
+}
+
 void processCommand(const String& line) {
     if (line.indexOf("_chunk") == -1) {
         FP_PRINTLN("[RAW RX] " + line);
@@ -2263,6 +2371,9 @@ void processCommand(const String& line) {
 
     cmd.trim();
     cmd.toLowerCase();
+    if(fwRestartPending)return;
+    if(cmd=="fw_status"||cmd=="fw_start"||cmd=="fw_chunk"||cmd=="fw_end"||cmd=="fw_cancel"){fwCommand(cmd,doc);return;}
+    if(fwActive){JsonDocument r;r["type"]="error";r["cmd"]=cmd;r["ok"]=false;r["error"]="Firmware update active";sendJson(r);return;}
     if(cmd!="get_device_id" && cmd!="get_features" && cmd!="info" && cmd!="detect" && cmd!="live_start" && cmd!="live_stop" && cmd!="diag_sensor_start" && cmd!="diag_sensor_stop" && cmd!="diag_read_dtc" && cmd!="upload_start" && cmd!="upload_chunk" && cmd!="upload_end" && cmd!="upload_cancel" ) {
         JsonDocument r; r["type"]="error"; r["cmd"]=cmd; r["ok"]=false; r["error"]="Bench build: mutation disabled"; sendJson(r); return;
     }
@@ -2296,6 +2407,14 @@ void processCommand(const String& line) {
         res["ok"] = true;
         res["version"] = FIRMWARE_VERSION;
         res["protocol"] = "ecupro-direct/1";
+        res["localUpdate"] = fwNextSlot()!=nullptr;
+        res["chip"] = FP_CHIP_NAME;
+        res["chipCode"] = FP_CHIP_CODE;
+        const auto* running=esp_ota_get_running_partition();
+        res["runningSlot"] = running ? running->label : "";
+        const auto* next=fwNextSlot();
+        res["updateMaxSize"] = next ? next->size : 0;
+
         sendJson(res);
     }
     else if (cmd == "get_features") {
@@ -3016,7 +3135,8 @@ void setup() {
     #if FP_DEBUG
     Serial.begin(115200);
     #endif
-    FP_PRINTF("[BUILD] ECUPRO BLE V0.6 reset_reason=%d\n", (int)esp_reset_reason());
+    FP_PRINTF("[BUILD] ECUPRO V0.10 reset_reason=%d\n", (int)esp_reset_reason());
+    pinMode(FP_UPDATE_BUTTON, INPUT_PULLUP);
     pinMode(LED_STATUS_PIN, OUTPUT);
     digitalWrite(LED_STATUS_PIN, LOW);
 
@@ -3074,6 +3194,8 @@ struct FPJsonFramer {
 };
 
 void loop() {
+    if(fwRestartPending){if(millis()-fwRestartAt>=2000 && digitalRead(FP_UPDATE_BUTTON)==HIGH)ESP.restart();delay(10);return;}
+    if(fwActive && (fwEpoch!=fpBtEpoch.load() || !SerialBT.hasClient() || millis()-fwLast>30000))fwAbort("Transfer terputus atau timeout");
     // Timeout keamanan jika upload BIN/OTA macet di tengah jalan (> 10 detik)
     if (isUploading && (millis() - lastUploadActivityMs > 10000)) {
         abortUpload("Timeout transfer data dari aplikasi");
@@ -3098,10 +3220,13 @@ void loop() {
         // Session boundaries must not carry partial uploads or stale streaming.
         hondaLiveActive=false;hondaDiagSensorActive=false;ymhLiveActive=false;autoMapActive=false;obdStop();
         if(isUploading)abortUpload("Bluetooth session changed; repeat upload");
+        if(fwActive)fwAbort("Sesi interface berubah",false);
+        fwArmed=false;fwButtonReady=false;fwPressed=false;
         fpWaitWrite=false;binUploadVerified=false;detectedEcuId="";
 
     }
-    while (SerialBT.available() && epoch == fpBtEpoch.load()) {
+    fwButtonTick();
+    while (SerialBT.available() && epoch == fpBtEpoch.load() && !fwRestartPending) {
         int v = SerialBT.read();
         if (v < 0) break;
         char c = char(v);
@@ -3138,7 +3263,7 @@ void loop() {
     }
 
     // Jalankan streaming sensor jika sedang aktif & tidak sedang upload file
-    if (SerialBT.hasClient() && !isUploading && !fpAwaitReconnect && !fpRecoveryRequired) {
+    if (SerialBT.hasClient() && !isUploading && !fwActive && !fwRestartPending && !fpAwaitReconnect && !fpRecoveryRequired) {
         handleTelemetryStreaming();
     }
 }
