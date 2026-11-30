@@ -901,37 +901,315 @@ class AboutPage extends StatelessWidget {
   }
 }
 
+// PIN ECU V0.8: independent Flutter UI; reference data recovered from
+// FLASHPRO.apk classes2.dex, PinEcuPageKt.HondaPinPage / YamahaPinPage.
+// These references have NOT been verified against manufacturer service manuals.
 class PinEcuPage extends StatelessWidget {
   const PinEcuPage({super.key});
 
   @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: const Color(0xFFF4F5F9),
+        appBar: _PinHeader(title: 'PIN ECU'),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+          children: [
+            const Text('PILIH MEREK', style: _pinCaption),
+            const SizedBox(height: 14),
+            for (final honda in [true, false]) ...[
+              _PinSurface(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => _PinBrandPage(honda: honda),
+                  )),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _PinDash(color: honda ? _pinHonda : _pinYamaha),
+                        const SizedBox(height: 12),
+                        Text(honda ? 'HONDA' : 'YAMAHA',
+                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF172032))),
+                        const SizedBox(height: 6),
+                        Text(honda ? 'Referensi pin ECM Honda' : 'Referensi pin ECU Yamaha', style: _pinBody),
+                        const SizedBox(height: 4),
+                        Text('${(honda ? _hondaPins : _yamahaPins).length} tipe konektor ${honda ? 'ECM' : 'ECU'} tersedia',
+                            style: _pinBody.copyWith(fontSize: 11, color: const Color(0xFF697383))),
+                        const SizedBox(height: 14),
+                        Text('LIHAT REFERENSI  ›', style: _pinCaption.copyWith(color: honda ? _pinHonda : _pinYamaha, fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
+          ],
+        ),
+      );
+}
+
+const _pinHonda = Color(0xFFCC383C);
+const _pinYamaha = Color(0xFF2566AD);
+const _pinCaption = TextStyle(fontFamily: 'monospace', fontSize: 12, letterSpacing: 1.2, color: Color(0xFF657184));
+const _pinBody = TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.35, color: Color(0xFF454E5C));
+const _pinColors = <String, Color>{
+  '12V': Color(0xFFE33439),
+  '12V B+': Color(0xFFE33439),
+  '12V IGP': Color(0xFFFF646D),
+  'GND': Color(0xFF191C20),
+  'K-Line': Color(0xFFFFD000),
+  'CAN-H': Color(0xFF1678DF),
+  'CAN-L': Color(0xFF9EA4A9),
+  'IMMO': Color(0xFF159A61),
+};
+
+class _PinHeader extends StatelessWidget implements PreferredSizeWidget {
+  const _PinHeader({required this.title});
+  final String title;
+  @override
+  Size get preferredSize => const Size.fromHeight(76);
+  @override
+  Widget build(BuildContext context) => AppBar(
+    backgroundColor: const Color(0xFF151D2D),
+    foregroundColor: Colors.white,
+    surfaceTintColor: Colors.transparent,
+    toolbarHeight: 76,
+    elevation: 0,
+    titleSpacing: 4,
+    leading: Padding(
+      padding: const EdgeInsets.all(8),
+      child: IconButton(
+        tooltip: 'Kembali',
+        onPressed: () => Navigator.of(context).maybePop(),
+        icon: const Icon(Icons.chevron_left_rounded, size: 29),
+      ),
+    ),
+    title: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.w800, fontSize: 19, letterSpacing: 1.7)),
+        const SizedBox(height: 3),
+        const Text('REFERENSI KONEKTOR', maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontFamily: 'monospace', color: Color(0xFFB2BDCF), fontSize: 10, letterSpacing: 1)),
+      ],
+    ),
+  );
+}
+
+class _PinSurface extends StatelessWidget {
+  const _PinSurface({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.white,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: Color(0xFFE1E4E9))),
+    clipBehavior: Clip.antiAlias,
+    child: child,
+  );
+}
+
+class _PinDash extends StatelessWidget {
+  const _PinDash({required this.color});
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 38, height: 4,
+    decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(8)),
+  );
+}
+
+class _PinProfile {
+  const _PinProfile(this.title, this.total, this.columns, this.reversed, this.alpha, this.pins, this.models);
+  final String title;
+  final int total, columns;
+  final bool reversed, alpha;
+  final Map<String, List<int>> pins;
+  final List<String> models;
+  String label(int n) => alpha ? 'A$n' : '$n';
+  Color color(int n) {
+    for (final e in pins.entries) {
+      if (e.value.contains(n)) return _pinColors[e.key]!;
+    }
+    return const Color(0xFFCFD5DA);
+  }
+}
+
+class _PinBrandPage extends StatelessWidget {
+  const _PinBrandPage({required this.honda});
+  final bool honda;
+  @override
   Widget build(BuildContext context) {
+    final profiles = honda ? _hondaPins : _yamahaPins;
+    final accent = honda ? _pinHonda : _pinYamaha;
+    final legend = honda ? ['12V', 'GND', 'K-Line'] : ['12V B+', '12V IGP', 'GND', 'K-Line', 'CAN-H', 'CAN-L', 'IMMO'];
     return Scaffold(
-      appBar: AppBar(title: const Text('PIN ECU'), centerTitle: true),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: const [
-          _CardPanel(
-            title: 'HONDA 4P / DLC',
-            child: Text(
-              'Referensi pinout belum diverifikasi. Gunakan diagram servis sesuai model ECU.',
-              style: TextStyle(fontFamily: 'monospace', height: 1.45),
-            ),
-          ),
-          SizedBox(height: 16),
-          _CardPanel(
-            title: 'CATATAN',
-            child: Text(
-              'Halaman ini sementara berisi referensi dasar pinout.\n'
-              'Gambar konektor dan database model ECU bisa ditambah di update berikutnya.',
-              style: TextStyle(fontFamily: 'monospace', height: 1.45),
-            ),
-          ),
-        ],
+      backgroundColor: const Color(0xFFF4F5F9),
+      appBar: _PinHeader(title: honda ? 'HONDA PIN ECM' : 'YAMAHA PIN ECU'),
+      body: ListView.separated(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        itemCount: profiles.length + 1,
+        separatorBuilder: (_, __) => const SizedBox(height: 14),
+        itemBuilder: (context, index) {
+          if (index != 0) return _PinProfileCard(profile: profiles[index - 1], accent: accent);
+          return _PinSurface(child: Padding(
+            padding: const EdgeInsets.all(15),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('KETERANGAN PIN', style: _pinCaption),
+              const SizedBox(height: 12),
+              Wrap(spacing: 13, runSpacing: 9, children: [
+                for (final role in legend) _PinLegend(role: role),
+              ]),
+              const SizedBox(height: 12),
+              const Divider(height: 1),
+              const SizedBox(height: 10),
+              const Text('Referensi dari APK sumber, belum diverifikasi dengan manual servis. Pastikan part number dan sisi pandang konektor sebelum menyambungkan kabel atau memberi 12V.', style: TextStyle(fontSize: 11, height: 1.4, color: Color(0xFF657184))),
+            ]),
+          ));
+        },
       ),
     );
   }
 }
+
+class _PinLegend extends StatelessWidget {
+  const _PinLegend({required this.role, this.pin});
+  final String role;
+  final String? pin;
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(width: pin == null ? 20 : 9, height: pin == null ? 4 : 9,
+        decoration: BoxDecoration(color: _pinColors[role], borderRadius: BorderRadius.circular(3))),
+      const SizedBox(width: 5),
+      Text(pin == null ? role.toUpperCase() : '$role: $pin', style: _pinBody.copyWith(fontSize: 11)),
+    ],
+  );
+}
+
+class _PinProfileCard extends StatelessWidget {
+  const _PinProfileCard({required this.profile, required this.accent});
+  final _PinProfile profile;
+  final Color accent;
+  @override
+  Widget build(BuildContext context) => _PinSurface(child: Padding(
+    padding: const EdgeInsets.all(15),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(profile.title, style: TextStyle(fontFamily: 'monospace', color: accent, fontSize: 14, letterSpacing: .6, fontWeight: FontWeight.w700, height: 1.35)),
+      const SizedBox(height: 12),
+      const Divider(height: 1),
+      const SizedBox(height: 12),
+      _PinConnectorGrid(profile: profile),
+      const SizedBox(height: 12),
+      Wrap(spacing: 10, runSpacing: 8, children: [
+        for (final role in _pinColors.keys)
+          for (final n in profile.pins[role] ?? const <int>[])
+            _PinLegend(role: role, pin: profile.alpha ? profile.label(n) : 'Pin $n'),
+      ]),
+      if (profile.models.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        const Divider(height: 1),
+        const SizedBox(height: 10),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final model in profile.models)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(color: accent.withOpacity(.07), borderRadius: BorderRadius.circular(7)),
+              child: Text(model, style: _pinBody.copyWith(fontSize: 11)),
+            ),
+        ]),
+      ],
+    ]),
+  ));
+}
+
+class _PinConnectorGrid extends StatelessWidget {
+  const _PinConnectorGrid({required this.profile});
+  final _PinProfile profile;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, constraints) {
+    // Keep actual column order. On exceptionally narrow screens, scroll only
+    // the connector drawing rather than wrapping or renumbering its pins.
+    const gap = 2.0;
+    final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
+    final minCell = (profile.alpha ? 25.0 : 18.0) * scale.clamp(1.0, 1.5);
+    final minWidth = minCell * profile.columns + gap * (profile.columns - 1);
+    final scroll = minWidth > constraints.maxWidth;
+    final width = scroll ? minWidth : constraints.maxWidth;
+    final cell = ((width - gap * (profile.columns - 1)) / profile.columns).clamp(1.0, 44.0).toDouble();
+    final height = cell.clamp(23.0, 39.0).toDouble();
+    final rows = <Widget>[];
+    for (var start = 1; start <= profile.total; start += profile.columns) {
+      final numbers = <int>[
+        for (var n = start; n < start + profile.columns && n <= profile.total; n++) n,
+      ];
+      final ordered = profile.reversed ? numbers.reversed.toList() : numbers;
+      rows.add(Row(mainAxisSize: MainAxisSize.min, children: [
+        for (var i = 0; i < ordered.length; i++) ...[
+          if (i != 0) const SizedBox(width: gap),
+          _pinCell(ordered[i], cell, height),
+        ],
+      ]));
+      if (start + profile.columns <= profile.total) rows.add(const SizedBox(height: gap));
+    }
+    final grid = Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows);
+    if (!scroll) return grid;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SingleChildScrollView(scrollDirection: Axis.horizontal, child: grid),
+      const SizedBox(height: 6),
+      const Text('Geser diagram ke samping untuk melihat semua pin.', style: TextStyle(fontSize: 10, color: Color(0xFF657184))),
+    ]);
+  });
+
+  Widget _pinCell(int n, double width, double height) {
+    final color = profile.color(n);
+    final fg = color.computeLuminance() < .43 ? Colors.white : const Color(0xFF252C34);
+    final roles = profile.pins.entries.where((e) => e.value.contains(n)).map((e) => e.key).join(', ');
+    return Semantics(label: 'Pin ${profile.label(n)}${roles.isEmpty ? '' : ', $roles'}', child: Container(
+      width: width, height: height,
+      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(4)),
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(2),
+      child: FittedBox(fit: BoxFit.scaleDown, child: Text(profile.label(n),
+        style: TextStyle(fontFamily: 'monospace', fontSize: 10, fontWeight: FontWeight.w700, color: fg))),
+    ));
+  }
+}
+
+const _hondaPins = <_PinProfile>[
+  _PinProfile("39 PIN — VARIO 125/160", 39, 13, false, false, {"12V": [6], "GND": [4], "K-Line": [18]}, ["K2VG-N32", "K2VG-N42", "K2VG-N11", "K2SA-N01", "K2SA-N02"]),
+  _PinProfile("33 PIN — ALL KEIHIN TIPE 1", 33, 11, false, false, {"12V": [1], "GND": [2], "K-Line": [30]}, ["REVO FI", "BLADE FI", "BEAT FI", "VARIO 110 FI", "SUPRA X 125 FI", "VERSA FI", "CRF", "CB150R", "MEGA PRO FI"]),
+  _PinProfile("39 PIN — BEAT NEW K1A / GENIO K0J", 39, 13, false, false, {"12V": [10], "GND": [27], "K-Line": [37]}, ["K1AA-N01", "K1AA-N02", "K1AA-N03", "K1AA-N13", "K0J-N01", "K0J-N71", "K0J-N11", "K0J-N61"]),
+  _PinProfile("33 PIN — SHINDENGEN PCX/ADV 150", 33, 11, false, false, {"12V": [32], "GND": [17], "K-Line": [28]}, ["PCX 150", "ADV 150"]),
+  _PinProfile("39 PIN — SCOOPY / PCX / ADV 160", 39, 13, false, false, {"12V": [10], "GND": [14], "K-Line": [37]}, ["K2F-N11", "K2F-N91", "K2F-N81", "K2F-NC1", "K1ZG-N21", "K1ZG-N41", "K1ZG-N31", "K1ZG-N51", "K0W-NA1"]),
+  _PinProfile("33 PIN — KEIHIN TIPE 2", 33, 11, false, false, {"12V": [8], "GND": [4], "K-Line": [31]}, ["BEAT Device K25G-601", "BEAT Device K25G-611", "BEAT Device K81A-N02", "BEAT STREET K81A-N52", "BEAT Device K81A-N12", "SCOOPY Device K93-N01"]),
+  _PinProfile("33 PIN — SHINDENGEN VARIO 125 KZR", 33, 11, false, false, {"12V": [4], "GND": [33], "K-Line": [29]}, ["KZRA-601", "KZRA-651", "KZRA-811", "KZRA-B31", "KZRA-B21"]),
+  _PinProfile("33 PIN — SHINDENGEN VARIO 125/150 (A)", 33, 11, false, false, {"12V": [27], "GND": [15], "K-Line": [14]}, ["K59J-A71", "K60R-B61", "K60R-B71"]),
+  _PinProfile("33 PIN — SHINDENGEN VARIO 125/150 (B)", 33, 11, false, false, {"12V": [27], "GND": [15], "K-Line": [18]}, ["K59A-A01", "K59A-A11", "K59F-A01", "K60K-B21", "K60K-B51", "K60A-B01", "K60A-B11"]),
+];
+
+const _yamahaPins = <_PinProfile>[
+  _PinProfile("ECU FZ150 / R15V2 / VIXION 2013-2015", 33, 11, true, false, {"12V B+": [6], "K-Line": [26], "GND": [7]}, ["2PK0", "2TP0"]),
+  _PinProfile("ECU XMAX 300 2021-2025", 39, 13, true, false, {"12V B+": [18], "12V IGP": [15], "CAN-H": [17], "CAN-L": [29], "IMMO": [23], "GND": [32]}, ["BJJ1", "BMK1", "BBS1"]),
+  _PinProfile("ECU MIO 2018-2022", 24, 8, false, false, {"12V B+": [13], "K-Line": [21], "GND": [9, 24]}, ["2PH1", "2PH0"]),
+  _PinProfile("ECU TMAX / R3 2015-2017", 34, 17, true, false, {"12V B+": [15], "K-Line": [6], "GND": [11]}, ["2PW", "B02", "2MS"]),
+  _PinProfile("ECU JANUS 2017-2022", 33, 11, true, false, {"12V B+": [27], "IMMO": [26], "GND": [9]}, ["BJ72", "BJ71"]),
+  _PinProfile("ECU SIRIUS 2015-2018", 33, 11, true, false, {"12V B+": [6], "K-Line": [26], "GND": [7]}, ["1FC0"]),
+  _PinProfile("ECU EXCITER / MX KING 150 — 2015-2018", 33, 11, true, false, {"12V IGP": [29], "K-Line": [26], "GND": [17]}, ["2ND0", "2PV0"]),
+  _PinProfile("ECU EXCITER / MX KING 150 — 2019-2020", 39, 13, true, false, {"12V B+": [11], "12V IGP": [10], "K-Line": [7], "GND": [9]}, ["2ND2", "2PV1"]),
+  _PinProfile("ECU EXCITER / MX KING 155 — 2021-2024", 48, 16, true, false, {"12V B+": [42], "12V IGP": [10], "K-Line": [37], "IMMO": [27], "GND": [38]}, ["B5V0", "B5V1", "BK60", "BNV0"]),
+  _PinProfile("ECU NVX / AEROX 2016-2020", 48, 16, false, false, {"12V B+": [47], "12V IGP": [33], "IMMO": [40], "GND": [7]}, ["B63", "B64", "B65", "BF6", "B6H", "B1T"]),
+  _PinProfile("ECU NVX / AEROX / NMAX Y-CONNECT 2021-2025", 48, 16, false, false, {"12V B+": [47], "12V IGP": [33], "CAN-H": [16], "CAN-L": [32], "IMMO": [40], "GND": [38]}, ["B6Y", "B9Y", "BAL", "BBP", "BBB", "BBD", "BNN", "BLS", "BTE"]),
+  _PinProfile("ECU FREEGO / GRANDE 125 — 2019-2021", 39, 13, true, true, {"12V B+": [27], "K-Line": [36], "IMMO": [4], "GND": [1]}, ["B8A0", "B8A1", "B4U1"]),
+  _PinProfile("ECU GRANDE 125 Y-CONNECT — 2023-2025", 39, 13, true, true, {"12V B+": [27], "CAN-H": [4], "CAN-L": [30], "IMMO": [37], "GND": [1]}, ["BJK1", "BKF1", "BEJ0"]),
+  _PinProfile("ECU PG-1 2024", 33, 11, true, false, {"12V B+": [22], "K-Line": [24], "GND": [3]}, ["BNS", "BCA", "B6F"]),
+  _PinProfile("ECU NMAX / XMAX / R15V3 — 2017-2020", 48, 16, false, false, {"12V B+": [39], "12V IGP": [7], "K-Line": [44], "IMMO": [22], "GND": [43]}, ["B740", "B741", "BV30", "BV40", "2DP1", "2DP0", "BK30"]),
+];
 
 class _InfoPanel extends StatelessWidget {
   const _InfoPanel({
