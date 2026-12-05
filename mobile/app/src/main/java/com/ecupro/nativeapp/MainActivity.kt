@@ -26,7 +26,7 @@ import java.util.zip.CRC32
 class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
-    private lateinit var link: BleLink
+    private lateinit var link: DeviceLink
     private lateinit var content: LinearLayout
     private lateinit var prefs: android.content.SharedPreferences
     private lateinit var pins: JSONObject
@@ -37,6 +37,7 @@ class MainActivity : Activity() {
     private var updating = false
     private var destroyed = false
     private var permissionAsked = false
+    private var classicAddress: String? = null
     private var status = "Menunggu perangkat menyala"
     private var device = JSONObject(); private var ecu = JSONObject(); private var live = JSONObject()
     private val dtcs = mutableListOf<JSONObject>()
@@ -75,9 +76,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = getSharedPreferences("update_state", MODE_PRIVATE)
+        classicAddress = prefs.getString("flashpro_address", null)
         pins = JSONObject(assets.open("pins.json").bufferedReader().use { it.readText() })
         if (pending != null) fwMessage = "Aktivasi belum terkonfirmasi. Menunggu interface kembali."
-        link = BleLink(this, { m -> ui { receive(m) } }, { ui { lost() } })
+        link = DeviceLink(this, { m -> ui { receive(m) } }, { ui { lost() } })
         setContentView(R.layout.activity_main)
         content = findViewById(R.id.content)
         findViewById<View>(R.id.back).setOnClickListener { onBackPressed() }
@@ -85,6 +87,44 @@ class MainActivity : Activity() {
     }
     private fun log(e: Throwable) { if (BuildConfig.DEBUG) Log.d("ECUPRO", "Operation", e) }
     private fun schedule() { handler.removeCallbacks(reconnect); if (!destroyed && !connected) handler.postDelayed(reconnect, 4000) }
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun chooseInterface() {
+        if (busy) return
+        if (Build.VERSION.SDK_INT >= 31 &&
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 10)
+            return
+        }
+        val paired = link.pairedFlashPro()
+        val labels = listOf("ESP32-C3 • BLE") + paired.map { "FLASHPRO • ${it.address}" }
+        AlertDialog.Builder(this).setTitle("Pilih perangkat")
+            .setMessage(if (paired.isEmpty()) "Pasangkan FLASHPRO di pengaturan Bluetooth Android." else null)
+            .apply {
+                if (paired.isEmpty()) {
+                    setPositiveButton(labels.first()) { _, _ -> selectInterface(null) }
+                } else {
+                    setItems(labels.toTypedArray()) { _, index ->
+                        selectInterface(paired.getOrNull(index - 1)?.address)
+                    }
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun selectInterface(address: String?) {
+        if (busy || classicAddress == address) return
+        classicAddress = address
+        prefs.edit().putString("flashpro_address", address).apply()
+        handler.removeCallbacks(reconnect)
+        link.close()
+        connected = false
+        device = JSONObject()
+        resetDiagnostic()
+        connect()
+    }
+
     private fun lost() {
         connected = false
         device = JSONObject()
@@ -113,14 +153,15 @@ class MainActivity : Activity() {
             if (!permissionAsked) { permissionAsked = true; requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 10) }
             status = "Izinkan akses perangkat di sekitar"; render(); return
         }
+        val address = classicAddress
         busy = true; status = "Menghubungkan perangkat..."; render()
         worker.execute {
             try {
-                val id = link.connect()
+                val id = link.connect(address)
                 ui {
                     if (link.isAlive()) {
-                        connected = true; device = id; ecu = JSONObject(); live = JSONObject(); status = "Perangkat terhubung otomatis"
-                        pending?.let { slot ->
+                        connected = true; device = id; ecu = JSONObject(); live = JSONObject(); status = if (address == null) "ESP32-C3 terhubung lewat BLE" else "FLASHPRO terhubung lewat Bluetooth Classic"
+                        pending?.takeIf { address == null }?.let { slot ->
                             val same = id.optString("id") == prefs.getString("pending_id", "")
                             val match = id.optString("runningSlot") == slot
                             fwMessage = if (same && match) "Slot baru aktif. Firmware ${id.optString("version", "—")} terhubung." else "Slot baru belum terkonfirmasi. Periksa versi melalui USB; jangan ulangi otomatis."
@@ -129,7 +170,7 @@ class MainActivity : Activity() {
                     } else lost()
                     busy = false; render(); if (!connected) schedule()
                 }
-            } catch (e: Exception) { log(e); ui { busy = false; connected = false; status = "Menunggu perangkat menyala"; render(); schedule() } }
+            } catch (e: Exception) { log(e); ui { busy = false; connected = false; status = if (address == null) "Menunggu ESP32-C3 menyala" else "FLASHPRO belum terhubung. ${e.message.orEmpty()}"; render(); schedule() } }
         }
     }
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -258,7 +299,10 @@ class MainActivity : Activity() {
             .setMessage(if (reset) "Kirim perintah reset ke ECU Honda?" else "Hapus kode tersimpan di ECU Honda?")
             .setNegativeButton("Batal", null)
             .setPositiveButton(label) { _, _ ->
-                if (page == "dtc" && brand == "HONDA" && ecu.optBoolean("success")) {
+                val capability = if (reset) "diagResetEcm" else "diagClearDtc"
+                if (page == "dtc" && brand == "HONDA" && ecu.optBoolean("success") &&
+                    device.optBoolean(capability)
+                ) {
                     if (reset) runDtc("diag_reset_ecm", "Mengirim reset ECM…")
                     else runDtc("diag_clear_dtc", "Menghapus kode DTC…")
                 }
@@ -354,7 +398,7 @@ class MainActivity : Activity() {
             "vehicle" -> diagnosticOverview()
             "live" -> livePage()
             "dtc" -> dtcPage()
-            "about" -> { add(content,statusPanel()); add(content,panel("APP INFO","ECUPRO v${BuildConfig.VERSION_NAME}\nAntarmuka: NX\nKoneksi otomatis\nDiagnostic, Update, About, PIN ECU")); add(content,panel("FIRMWARE INFO","Firmware: ${device.optString("version","—")}\nStatus: ${if(connected) "Terhubung" else "Offline"}")); add(content,panel("ECU LAST INFO","Model: ${ecu.optString("model","—")}\nPart: ${ecu.optString("part","—")}\nECM ID: ${ecu.optString("rawId","—")}")) }
+            "about" -> { add(content,statusPanel()); add(content,panel("APP INFO","ECUPRO v${BuildConfig.VERSION_NAME}\nAntarmuka: ${device.optString("connection", "ESP32-C3 BLE")}\nKoneksi otomatis\nDiagnostic, Update, About, PIN ECU")); add(content,panel("FIRMWARE INFO","Firmware: ${device.optString("version","—")}\nStatus: ${if(connected) "Terhubung" else "Offline"}")); add(content,panel("ECU LAST INFO","Model: ${ecu.optString("model","—")}\nPart: ${ecu.optString("part","—")}\nECM ID: ${ecu.optString("rawId","—")}")) }
             "update" -> updatePage()
             "pins" -> { add(content,text("PILIH MEREK",12,muted,true)); for(b in listOf("honda","yamaha")) add(content,panel(b.uppercase(),"Referensi pin konektor\n${pins.getJSONArray(b).length()} tipe konektor tersedia\n\nLIHAT REFERENSI  ›",if(b=="honda") red else blue).apply { setOnClickListener { go(b+"Pins") } }) }
             "hondaPins","yamahaPins" -> pinPage(page=="hondaPins")
@@ -556,10 +600,10 @@ class MainActivity : Activity() {
     private fun updatePage() { add(content,statusPanel()); add(content,panel("INFORMASI INTERFACE","Antarmuka: NX\nVersi: ${device.optString("version","—")}\nKapasitas: ${device.optInt("updateMaxSize")/1024} KiB")); val file=panel("FILE FIRMWARE",if(fwName.isBlank()) "Belum ada file dipilih" else "$fwName\n${fwBytes?.size ?: 0} byte"); add(file,button("PILIH FILE BIN",!busy&&pending==null){pickFirmware()}); add(file,button("UPDATE FIRMWARE",connected&&!busy&&pending==null&&fwBytes!=null&&device.optBoolean("localUpdate")){confirmUpdate()},0); add(content,file); val p=panel("PROGRESS"); progressText=text("",24,blue,true); progressBar=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=100}; fwText=text(fwMessage); add(p,progressText!!); add(p,progressBar!!); add(p,fwText!!,0); updateProgress(); add(content,p); add(content,text("Gunakan application firmware.bin untuk antarmuka NX. Jangan gunakan BIN ECU, bootloader, atau image gabungan. Jaga suplai daya.",12,muted)); if(pending!=null&&!updating) add(content,text("Status aktivasi belum pasti. Verifikasi melalui USB apabila slot baru tidak terkonfirmasi.",12,red,true)) }
     private data class Feature(val title:String,val desc:String,val color:Int,val fill:Int,val icon:Int,val target:String?)
     private fun home() {
-        val word=text("ECUPRO",30,ink,true); word.text=android.text.SpannableString("ECUPRO").apply { setSpan(android.text.style.ForegroundColorSpan(red),0,3,0) }; add(content,word,2); add(content,text("SMART DIAGNOSTIC TOOL",11,muted,true).apply{letterSpacing=.12f},18); add(content,statusPanel(),18); add(content,text("TOOLS",14,teal,true),2); add(content,text("Pilih fungsi yang ingin digunakan",13,muted),12)
+        val word=text("ECUPRO",30,ink,true); word.text=android.text.SpannableString("ECUPRO").apply { setSpan(android.text.style.ForegroundColorSpan(red),0,3,0) }; add(content,word,2); add(content,text("SMART DIAGNOSTIC TOOL",11,muted,true).apply{letterSpacing=.12f},18); add(content,statusPanel(),8); add(content,button(if (classicAddress == null) "Perangkat • ESP32-C3 BLE" else "Perangkat • FLASHPRO SPP", !busy) { chooseInterface() },18); add(content,text("TOOLS",14,teal,true),2); add(content,text("Pilih fungsi yang ingin digunakan",13,muted),12)
         val f=listOf(Feature("DIAGNOSTIC","Baca DTC dan monitor sensor",0xffcf505f.toInt(),0xfffff1f3.toInt(),R.drawable.ic_diag,"diag"),Feature("REMAP ECU","Edit map dan limiter",0xff7865da.toInt(),0xfff4f0ff.toInt(),R.drawable.ic_map,null),Feature("UPDATE","Pembaruan firmware",blue,0xfff0f5ff.toInt(),R.drawable.ic_update,"update"),Feature("ABOUT","Informasi perangkat",0xffbd802c.toInt(),0xfffff7eb.toInt(),R.drawable.ic_info,"about"),Feature("PIN ECU","Referensi pin konektor",0xff31975d.toInt(),0xffedfbf2.toInt(),R.drawable.ic_pin,"pins"),Feature("IMMO ID","Immobilizer dan smartkey",teal,0xffecfbfa.toInt(),R.drawable.ic_key,null))
         val cols=if(resources.configuration.screenWidthDp>=340 && resources.configuration.fontScale<=1.25f) 2 else 1
-        for(group in f.chunked(cols)) { val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;setBaselineAligned(false)}; for((index,item) in group.withIndex()) { val card=layoutInflater.inflate(R.layout.feature_card,row,false); card.background=bg(item.fill,item.color and 0x66ffffff); card.findViewById<TextView>(R.id.card_title).text=item.title; card.findViewById<TextView>(R.id.card_desc).text=item.desc; card.findViewById<ImageView>(R.id.card_icon).apply{setImageResource(item.icon);setColorFilter(item.color)}; card.findViewById<TextView>(R.id.card_footer).apply{text=if(!connected) "Terkunci" else if(item.target==null) "Segera hadir" else "›";setTextColor(item.color)}; card.isEnabled = connected && item.target != null; card.alpha = if (connected) 1f else .6f; if (card.isEnabled) item.target?.let { dest -> card.setOnClickListener { go(dest) } }; row.addView(card,LinearLayout.LayoutParams(0,-1,1f).apply{if(index>0)marginStart=dp(10)}) }; add(content,row) }
+        for(group in f.chunked(cols)) { val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;setBaselineAligned(false)}; for((index,item) in group.withIndex()) { val card=layoutInflater.inflate(R.layout.feature_card,row,false); card.background=bg(item.fill,item.color and 0x66ffffff); card.findViewById<TextView>(R.id.card_title).text=item.title; card.findViewById<TextView>(R.id.card_desc).text=item.desc; card.findViewById<ImageView>(R.id.card_icon).apply{setImageResource(item.icon);setColorFilter(item.color)}; card.findViewById<TextView>(R.id.card_footer).apply{text=if(!connected) "Terkunci" else if(item.target==null) "Segera hadir" else if(item.target=="update" && classicAddress!=null) "Khusus BLE" else "›";setTextColor(item.color)}; card.isEnabled = connected && item.target != null && (item.target != "update" || classicAddress == null); card.alpha = if (connected) 1f else .6f; if (card.isEnabled) item.target?.let { dest -> card.setOnClickListener { go(dest) } }; row.addView(card,LinearLayout.LayoutParams(0,-1,1f).apply{if(index>0)marginStart=dp(10)}) }; add(content,row) }
     }
     private val pinColors=linkedMapOf("12V" to 0xffe33439.toInt(),"12V B+" to 0xffe33439.toInt(),"12V IGP" to 0xffff646d.toInt(),"GND" to 0xff191c20.toInt(),"K-Line" to 0xffffd000.toInt(),"CAN-H" to 0xff1678df.toInt(),"CAN-L" to 0xff9ea4a9.toInt(),"IMMO" to 0xff159a61.toInt())
     private fun pinPage(honda:Boolean) { val accent=if(honda)red else blue; add(content,panel("KETERANGAN PIN", "Cocokkan kode ECU, orientasi konektor dan pin dengan manual servis sebelum memberi tegangan 12V. Referensi belum diverifikasi.")); val profiles=pins.getJSONArray(if(honda)"honda" else "yamaha"); for(i in 0 until profiles.length()){ val p=profiles.getJSONObject(i); val card=panel(p.getString("title"),accent=accent); val scroll=HorizontalScrollView(this).apply{isFillViewport=true}; scroll.addView(PinGrid(this,p,pinColors)); add(card,scroll); val roles=p.getJSONObject("pins"); for((role,color) in pinColors){val a=roles.optJSONArray(role)?:continue; val values=(0 until a.length()).joinToString(", "){if(p.optBoolean("alpha")) "A${a.getInt(it)}" else "Pin ${a.getInt(it)}"}; val line=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}; line.addView(View(this).apply{background=bg(color, radius=3)},LinearLayout.LayoutParams(dp(10),dp(10)).apply{marginEnd=dp(8)}); line.addView(text("$role: $values",13,ink,true),LinearLayout.LayoutParams(0,-2,1f)); add(card,line,5)}; val models=p.getJSONArray("models"); add(card,text((0 until models.length()).joinToString("  •  "){models.getString(it)},12,muted),0); add(content,card) } }

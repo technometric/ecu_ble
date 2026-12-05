@@ -14,13 +14,14 @@ import java.util.concurrent.TimeUnit
 /** All blocking operations run on a single worker. Callbacks never block. */
 @SuppressLint("MissingPermission")
 @Suppress("DEPRECATION")
-class BleLink(private val context: Context, private val onMessage: (JSONObject) -> Unit, private val onLost: () -> Unit) {
+class DeviceLink(private val context: Context, private val onMessage: (JSONObject) -> Unit, private val onLost: () -> Unit) {
     companion object {
         const val ADDRESS = "02:71:9A:46:83:42"
         const val PROTOCOL = "ecupro-direct/1"
         val SERVICE = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e")
         val RX = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e")
         val TX = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")
+        private val SPP = UUID.fromString("00001101-0000-1000-8000-00805f9b34fb")
         val CCC = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     }
     private data class Event(val kind: String, val status: Int)
@@ -31,6 +32,7 @@ class BleLink(private val context: Context, private val onMessage: (JSONObject) 
     @Volatile private var gatt: BluetoothGatt? = null
     @Volatile private var alive = false
     @Volatile private var mtu = 23
+    @Volatile private var classic: BluetoothSocket? = null
     private var writer: BluetoothGattCharacteristic? = null
     @Volatile private var waiting = false
     private val cb = object : BluetoothGattCallback() {
@@ -49,8 +51,9 @@ class BleLink(private val context: Context, private val onMessage: (JSONObject) 
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) { if (g === gatt && c.uuid == TX) receive(value) }
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) { if (Build.VERSION.SDK_INT < 33 && g === gatt && c.uuid == TX) receive(c.value ?: byteArrayOf()) }
     }
-    @Synchronized private fun receive(data: ByteArray) {
-        for (b in data) {
+    @Synchronized private fun receive(data: ByteArray, count: Int = data.size) {
+        for (index in 0 until count) {
+            val b = data[index]
             if (dropping) { if (b.toInt() == 10) dropping = false; continue }
             if (b.toInt() == 10) {
                 val line = buffer.toString("UTF-8").trim(); buffer.reset()
@@ -73,10 +76,16 @@ class BleLink(private val context: Context, private val onMessage: (JSONObject) 
             if (e.kind == kind) { check(e.status == 0) { "Operasi antarmuka gagal ($kind)" }; return }
         }
     }
-    fun connect(): JSONObject {
+    fun pairedFlashPro(): List<BluetoothDevice> =
+        context.getSystemService(BluetoothManager::class.java).adapter?.bondedDevices.orEmpty()
+            .filter { it.name.equals("FLASHPRO", ignoreCase = true) }
+            .sortedBy { it.address }
+
+    fun connect(classicAddress: String? = null): JSONObject {
         close(); events.clear(); messages.clear(); mtu = 23
         val adapter = context.getSystemService(BluetoothManager::class.java).adapter ?: error("Antarmuka nirkabel tidak tersedia")
         check(adapter.isEnabled) { "Aktifkan koneksi nirkabel di HP" }
+        if (classicAddress != null) return connectFlashPro(classicAddress)
         val d = adapter.getRemoteDevice(ADDRESS)
         // Callback is dispatched asynchronously by Android's GATT client.
         gatt = d.connectGatt(context, false, cb, BluetoothDevice.TRANSPORT_LE) ?: error("Koneksi gagal")
@@ -97,11 +106,69 @@ class BleLink(private val context: Context, private val onMessage: (JSONObject) 
             return id
         } catch (e: Exception) { close(); throw e }
     }
+    private fun connectFlashPro(address: String): JSONObject {
+        val device = pairedFlashPro().firstOrNull { it.address == address }
+            ?: error("Pasangkan perangkat FLASHPRO di pengaturan Bluetooth")
+        val socket = device.createRfcommSocketToServiceRecord(SPP)
+        classic = socket
+        try {
+            socket.connect()
+            synchronized(this) {
+                check(classic === socket) { "Koneksi dibatalkan" }
+                alive = true
+            }
+            Thread({ readFlashPro(socket) }, "ECUPro-RFCOMM").apply {
+                isDaemon = true
+                start()
+            }
+            val id = ask("get_device_id", "device_id", timeout = 5)
+            check(id.optString("id").isNotBlank()) { "Identitas FLASHPRO tidak tersedia" }
+            val features = ask("get_features", "features", timeout = 5)
+            check(features.optBoolean("honda_diag")) { "Firmware diagnostik FLASHPRO tidak sesuai" }
+            val knownFirmware = id.optString("version") in setOf("0.0.2.8", "0.0.2.9")
+            return id.put("connection", "FLASHPRO SPP")
+                .put("diagClearDtc", knownFirmware)
+                .put("diagResetEcm", knownFirmware)
+                .put("localUpdate", false)
+        } catch (e: Exception) {
+            close()
+            throw e
+        }
+    }
+
+    private fun readFlashPro(socket: BluetoothSocket) {
+        try {
+            val input = socket.inputStream
+            val buffer = ByteArray(1024)
+            while (classic === socket) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                synchronized(this) {
+                    if (classic === socket && count > 0) receive(buffer, count)
+                }
+            }
+        } catch (e: java.io.IOException) {
+            if (BuildConfig.DEBUG) Log.d("ECUPRO", "RFCOMM closed", e)
+        } finally {
+            synchronized(this) {
+                if (classic === socket) {
+                    close()
+                    onLost()
+                }
+            }
+        }
+    }
+
     fun priority(high: Boolean) { try { gatt?.requestConnectionPriority(if (high) BluetoothGatt.CONNECTION_PRIORITY_HIGH else BluetoothGatt.CONNECTION_PRIORITY_BALANCED) } catch (_: Exception) {} }
     fun send(cmd: String, fields: JSONObject = JSONObject()) {
         val data = JSONObject().put("type", "cmd").put("name", cmd)
         fields.keys().forEach { data.put(it, fields.get(it)) }
         val bytes = (data.toString() + "\n").toByteArray(Charsets.UTF_8)
+        classic?.let { socket ->
+            check(alive) { "Antarmuka terputus" }
+            socket.outputStream.write(bytes)
+            return
+        }
         val g = gatt ?: error("Antarmuka belum terhubung"); val c = writer ?: error("Antarmuka belum siap")
         val max = (mtu - 3).coerceIn(20, 244)
         var i = 0
@@ -133,10 +200,13 @@ class BleLink(private val context: Context, private val onMessage: (JSONObject) 
         } finally { waiting = false; messages.clear() }
     }
     fun isAlive() = alive
-    fun close() {
+    @Synchronized fun close() {
+        val socket = classic
+        classic = null
+        if (socket != null) try { socket.close() } catch (_: java.io.IOException) {}
         val old = gatt; gatt = null; alive = false; writer = null
         if (old != null) { try { old.disconnect() } catch (_: Exception) {}; try { old.close() } catch (_: Exception) {} }
         events.offer(Event("closed", -1)); messages.offer(JSONObject().put("type", "transport_closed"))
-        synchronized(this) { buffer.reset(); dropping = false }
+        buffer.reset(); dropping = false
     }
 }
