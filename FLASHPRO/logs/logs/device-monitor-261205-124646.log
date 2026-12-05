@@ -1,0 +1,246 @@
+{"enabled":true,"kind":"capture","seq":1,"us":102426179}
+[BT LINK] client=1
+[BT LINK] client=1
+[RAW RX] {"type":"get_device_id"}
+[TX] {"type":"device_id","id":"A0DD6C100FD8","ok":true,"version":"0.0.2.9"}
+[RAW RX] {"type":"get_device_id"}
+[TX] {"type":"device_id","id":"A0DD6C100FD8","ok":true,"version":"0.0.2.9"}
+[RAW RX] {"type":"get_features"}
+[TX] {"type":"features","honda_diag":true,"yamaha_diag":true,"remap":true,"smartkey":true}
+[RAW RX] {"type":"cmd","name":"INFO"}
+{"payload":{"type":"cmd","name":"INFO"},"kind":"spp_rx","seq":2,"us":267905806}
+[KLINE CONNECT] Attempt 1/3
+[KLINE TX] FE04728C
+[KLINE WAKEUP] Total=8 Hex=FC0060080E04727C
+[KLINE WAKEUP OK] Offset=4 Frame=0E04727C
+[KLINE TX] 7205710018
+[KLINE ECM_ID] Total=20 Hex=6000600010020F71000101A10F010000000000CB
+[KLINE ECM_ID OK] Offset=5 Frame=020F71000101A10F010000000000CB
+[KLINE FLASH_COUNT TX] 7D0601010378
+[KLINE RAW] Total=15 Hex=7804000002700D09010100000000E8
+[KLINE FLASH_COUNT RX] 7804000002700D09010100000000E8
+[KLINE FLASH_COUNT OK] Value=0
+{"bus":"honda","txUs":268429807,"lastRxUs":268438224,"txHex":"FE04728C","rxHex":"FC0060080E04727C","txBytes":4,"rxBytes":8,"truncated":false,"kind":"kline","seq":3,"us":268701143,"commandSeq":2}
+{"bus":"honda","txUs":268439236,"lastRxUs":268459224,"txHex":"7205710018","rxHex":"6000600010020F71000101A10F010000000000CB","txBytes":5,"rxBytes":20,"truncated":false,"kind":"kline","seq":4,"us":268712062,"commandSeq":2}
+{"bus":"honda","txUs":268473209,"lastRxUs":268487602,"txHex":"7D0601010378","rxHex":"7804000002700D09010100000000E8","txBytes":6,"rxBytes":15,"truncated":false,"kind":"kline","seq":5,"us":268733175,"commandSeq":2}
+{"payload":{"type":"detect_result","success":true,"ecmId":"0101A10F01","rawId":"0101A10F01","part":"38770-K46-N01","model":"VARIO 110 | BeAT 110","sizeKB":64,"vendor":1,"flashCount":0,"flashCountValid":true,"flashDriver":"KEIHINOTHER","flashSupported":true,"flashBase":32768,"mcu":"R8C","revmapR4Reference":true,"revmapR4Size":65536,"revmapR4Type":"OTHER","revmapR4SizeConflict":false},"queuedBytes":376,"expectedBytes":376,"kind":"spp_tx","seq":6,"us":268754553,"commandSeq":2}
+[TX] {"type":"detect_result","success":true,"ecmId":"0101A10F01","rawId":"0101A10F01","part":"38770-K46-N01","model":"VARIO 110 | BeAT 110","sizeKB":64,"vendor":1,"flashCount":0,"flashCountValid":true,"flashDriver":"KEIHINOTHER","flashSupported":true,"flashBase":32768,"mcu":"R8C","revmapR4Reference":true,"revmapR4Size":65536,"revmapR4Type":"OTHER","revmapR4SizeConflict":false}
+[RAW RX] {"type":"diag_sensor_start","interval":200}
+{"payload":{"type":"diag_sensor_start","interval":200},"kind":"spp_rx","seq":7,"us":281277404}
+[KLINE TX] FE04728C
+[KLINE WAKEUP] Total=8 Hex=FC0060080E04727C
+[KLINE WAKEUP OK] Offset=4 Frame=0E04727C
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":281802916,"lastRxUs":281811224,"txHex":"FE04728C","rxHex":"FC0060080E04727C","txBytes":4,"rxBytes":8,"truncated":false,"kind":"kline","seq":8,"us":281944351,"commandSeq":7}
+{"bus":"honda","txUs":281813795,"lastRxUs":281823455,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":9,"us":281955310,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":282013155,"lastRxUs":282023000,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":10,"us":282144278,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":282213214,"lastRxUs":282223054,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":11,"us":282344287,"commandSeq":7}
+[KLINE RAW] Total=9 Hex=6000600006A0504577
+{"bus":"honda","txUs":282413147,"lastRxUs":282422792,"txHex":"7205711107","rxHex":"6000600006A0504577","txBytes":5,"rxBytes":9,"truncated":false,"kind":"kline","seq":12,"us":282543255,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":282613222,"lastRxUs":282622881,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":13,"us":282743276,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":282813142,"lastRxUs":282822810,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":14,"us":282943268,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":283013224,"lastRxUs":283022890,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":15,"us":283143276,"commandSeq":7}
+[KLINE RAW] Total=9 Hex=6000600006A0504577
+{"bus":"honda","txUs":283213135,"lastRxUs":283222787,"txHex":"7205711107","rxHex":"6000600006A0504577","txBytes":5,"rxBytes":9,"truncated":false,"kind":"kline","seq":16,"us":283343268,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":283413211,"lastRxUs":283422873,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":17,"us":283543276,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":283613140,"lastRxUs":283622819,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":18,"us":283743267,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":283813214,"lastRxUs":283822936,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":19,"us":283943276,"commandSeq":7}
+[KLINE RAW] Total=9 Hex=6000600006A0504577
+{"bus":"honda","txUs":284013136,"lastRxUs":284022783,"txHex":"7205711107","rxHex":"6000600006A0504577","txBytes":5,"rxBytes":9,"truncated":false,"kind":"kline","seq":20,"us":284143253,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":284213210,"lastRxUs":284222872,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":21,"us":284343276,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":284413155,"lastRxUs":284422854,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":22,"us":284543266,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":284613214,"lastRxUs":284622977,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":23,"us":284743282,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":284813157,"lastRxUs":284822819,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":24,"us":284943270,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":285013214,"lastRxUs":285022868,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":25,"us":285143282,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":285213145,"lastRxUs":285222878,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":26,"us":285343266,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":285413218,"lastRxUs":285423011,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":27,"us":285544282,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":285613138,"lastRxUs":285622810,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":28,"us":285743269,"commandSeq":7}
+[KLINE RAW] Total=9 Hex=6000600006A0504577
+{"bus":"honda","txUs":285813218,"lastRxUs":285822857,"txHex":"7205711107","rxHex":"6000600006A0504577","txBytes":5,"rxBytes":9,"truncated":false,"kind":"kline","seq":29,"us":285943276,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":286013150,"lastRxUs":286022909,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":30,"us":286143265,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":286213224,"lastRxUs":286223040,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":31,"us":286344272,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":286413138,"lastRxUs":286422805,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":32,"us":286543261,"commandSeq":7}
+[KLINE RAW] Total=9 Hex=6000600006A0504577
+{"bus":"honda","txUs":286613205,"lastRxUs":286622847,"txHex":"7205711107","rxHex":"6000600006A0504577","txBytes":5,"rxBytes":9,"truncated":false,"kind":"kline","seq":33,"us":286743264,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":286813138,"lastRxUs":286822940,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":34,"us":286943261,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":287013205,"lastRxUs":287023073,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":35,"us":287144272,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":287213138,"lastRxUs":287222806,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":36,"us":287343261,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":287413205,"lastRxUs":287422888,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":37,"us":287543272,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":287613138,"lastRxUs":287623014,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":38,"us":287744261,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":287813205,"lastRxUs":287822858,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":39,"us":287943272,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":288013138,"lastRxUs":288022798,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":40,"us":288143261,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":288213205,"lastRxUs":288222917,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":41,"us":288343272,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":288413138,"lastRxUs":288422795,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":42,"us":288543264,"commandSeq":7}
+[KLINE RAW] Total=9 Hex=6000600006A0504577
+{"bus":"honda","txUs":288613205,"lastRxUs":288622854,"txHex":"7205711107","rxHex":"6000600006A0504577","txBytes":5,"rxBytes":9,"truncated":false,"kind":"kline","seq":43,"us":288743264,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":288813138,"lastRxUs":288822835,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":44,"us":288943261,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":289013205,"lastRxUs":289022947,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":45,"us":289143272,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":289213138,"lastRxUs":289222794,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":46,"us":289343261,"commandSeq":7}
+[KLINE RAW] Total=9 Hex=6000600006A0504577
+{"bus":"honda","txUs":289413205,"lastRxUs":289422850,"txHex":"7205711107","rxHex":"6000600006A0504577","txBytes":5,"rxBytes":9,"truncated":false,"kind":"kline","seq":47,"us":289543264,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":289613138,"lastRxUs":289622866,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":48,"us":289743261,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":289813205,"lastRxUs":289822991,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":49,"us":289943272,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":290013138,"lastRxUs":290022791,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":50,"us":290143261,"commandSeq":7}
+[KLINE RAW] Total=9 Hex=6000600006A0504577
+{"bus":"honda","txUs":290213205,"lastRxUs":290222850,"txHex":"7205711107","rxHex":"6000600006A0504577","txBytes":5,"rxBytes":9,"truncated":false,"kind":"kline","seq":51,"us":290343264,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":290413138,"lastRxUs":290422895,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":52,"us":290543261,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":290613205,"lastRxUs":290623021,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":53,"us":290744272,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":290813138,"lastRxUs":290822798,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":54,"us":290943264,"commandSeq":7}
+[KLINE RAW] Total=9 Hex=6000600006A0504577
+{"bus":"honda","txUs":291013205,"lastRxUs":291022855,"txHex":"7205711107","rxHex":"6000600006A0504577","txBytes":5,"rxBytes":9,"truncated":false,"kind":"kline","seq":55,"us":291143268,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":291213138,"lastRxUs":291222954,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":56,"us":291343261,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":291413205,"lastRxUs":291423062,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":57,"us":291544272,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":291613138,"lastRxUs":291622798,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":58,"us":291743373,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":291813205,"lastRxUs":291822895,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":59,"us":291943384,"commandSeq":7}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":292013138,"lastRxUs":292022969,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":60,"us":292143300,"commandSeq":7}
+[RAW RX] {"type":"diag_read_dtc"}
+{"payload":{"type":"diag_read_dtc"},"kind":"spp_rx","seq":61,"us":292165095}
+[KLINE TX] FE04728C
+[KLINE WAKEUP] Total=8 Hex=FC0060080E04727C
+[KLINE WAKEUP OK] Offset=4 Frame=0E04727C
+[KLINE DTC TX] 7205740114
+[KLINE RAW] Total=17 Hex=6000600000020C740100070208010C015E
+[KLINE DTC OK] 020C740100070208010C015E
+[KLINE DTC TX] 7205740213
+[KLINE RAW] Total=17 Hex=6000600002020C7402000000000000007C
+[KLINE DTC OK] 020C7402000000000000007C
+[KLINE DTC TX] 7205740312
+[KLINE RAW] Total=17 Hex=6000600200020C7403000000000000007B
+[KLINE DTC OK] 020C7403000000000000007B
+[KLINE DTC TX] 7205730115
+[KLINE RAW] Total=17 Hex=6000620000020C730100070208010C015F
+[KLINE DTC OK] 020C730100070208010C015F
+[KLINE DTC TX] 7205730214
+[KLINE RAW] Total=17 Hex=6000620000020C7302000000000000007D
+[KLINE DTC OK] 020C7302000000000000007D
+[KLINE DTC TX] 7205730313
+[KLINE RAW] Total=17 Hex=6000620202020C7303000000000000007C
+[KLINE DTC OK] 020C7303000000000000007C
+{"bus":"honda","txUs":292679888,"lastRxUs":292688224,"txHex":"FE04728C","rxHex":"FC0060080E04727C","txBytes":4,"rxBytes":8,"truncated":false,"kind":"kline","seq":62,"us":293692110,"commandSeq":61}
+{"bus":"honda","txUs":292689252,"lastRxUs":292705633,"txHex":"7205740114","rxHex":"6000600000020C740100070208010C015E","txBytes":5,"rxBytes":17,"truncated":false,"kind":"kline","seq":63,"us":293713226,"commandSeq":61}
+{"bus":"honda","txUs":292856080,"lastRxUs":292872447,"txHex":"7205740213","rxHex":"6000600002020C7402000000000000007C","txBytes":5,"rxBytes":17,"truncated":false,"kind":"kline","seq":64,"us":293734295,"commandSeq":61}
+{"bus":"honda","txUs":293022975,"lastRxUs":293039375,"txHex":"7205740312","rxHex":"6000600200020C7403000000000000007B","txBytes":5,"rxBytes":17,"truncated":false,"kind":"kline","seq":65,"us":293745142,"commandSeq":61}
+{"bus":"honda","txUs":293189963,"lastRxUs":293206421,"txHex":"7205730115","rxHex":"6000620000020C730100070208010C015F","txBytes":5,"rxBytes":17,"truncated":false,"kind":"kline","seq":66,"us":293766240,"commandSeq":61}
+{"bus":"honda","txUs":293357029,"lastRxUs":293373395,"txHex":"7205730214","rxHex":"6000620000020C7302000000000000007D","txBytes":5,"rxBytes":17,"truncated":false,"kind":"kline","seq":67,"us":293787327,"commandSeq":61}
+{"bus":"honda","txUs":293523958,"lastRxUs":293540313,"txHex":"7205730313","rxHex":"6000620202020C7303000000000000007C","txBytes":5,"rxBytes":17,"truncated":false,"kind":"kline","seq":68,"us":293808419,"commandSeq":61}
+{"payload":{"type":"diag_dtc_start","ok":true,"vendor":"HONDA","partial":false,"pagesValid":6,"count":3},"queuedBytes":95,"expectedBytes":95,"kind":"spp_tx","seq":69,"us":293819439,"commandSeq":61}
+[TX] {"type":"diag_dtc_start","ok":true,"vendor":"HONDA","partial":false,"pagesValid":6,"count":3}
+{"payload":{"type":"diag_dtc_item","index":0,"b1":7,"b2":2,"code":"7-2","desc":"ECT / EOT Sensor - Tegangan Tinggi"},"queuedBytes":107,"expectedBytes":107,"kind":"spp_tx","seq":70,"us":293866175,"commandSeq":61}
+[TX] {"type":"diag_dtc_item","index":0,"b1":7,"b2":2,"code":"7-2","desc":"ECT / EOT Sensor - Tegangan Tinggi"}
+{"payload":{"type":"diag_dtc_item","index":1,"b1":8,"b2":1,"code":"8-1","desc":"TPS Sensor - Tegangan Rendah"},"queuedBytes":101,"expectedBytes":101,"kind":"spp_tx","seq":71,"us":293903052,"commandSeq":61}
+[TX] {"type":"diag_dtc_item","index":1,"b1":8,"b2":1,"code":"8-1","desc":"TPS Sensor - Tegangan Rendah"}
+{"payload":{"type":"diag_dtc_item","index":2,"b1":12,"b2":1,"code":"12-1","desc":"Injector - Malfungsi Rangkaian"},"queuedBytes":105,"expectedBytes":105,"kind":"spp_tx","seq":72,"us":293940113,"commandSeq":61}
+[TX] {"type":"diag_dtc_item","index":2,"b1":12,"b2":1,"code":"12-1","desc":"Injector - Malfungsi Rangkaian"}
+{"payload":{"type":"diag_dtc_end"},"queuedBytes":25,"expectedBytes":25,"kind":"spp_tx","seq":73,"us":293976828,"commandSeq":61}
+[TX] {"type":"diag_dtc_end"}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":294188565,"lastRxUs":294198442,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":74,"us":294319400,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":294388211,"lastRxUs":294398096,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":75,"us":294519273,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":294588201,"lastRxUs":294597876,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":76,"us":294718264,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":294788218,"lastRxUs":294797912,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":77,"us":294918264,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":294988214,"lastRxUs":294998050,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":78,"us":295119268,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":295188218,"lastRxUs":295197884,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":79,"us":295318272,"commandSeq":61}
+[KLINE RAW] Total=9 Hex=6000600006A0504577
+{"bus":"honda","txUs":295388220,"lastRxUs":295397864,"txHex":"7205711107","rxHex":"6000600006A0504577","txBytes":5,"rxBytes":9,"truncated":false,"kind":"kline","seq":80,"us":295518259,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":295588224,"lastRxUs":295597944,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":81,"us":295718273,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":295788219,"lastRxUs":295798082,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":82,"us":295919263,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":295988224,"lastRxUs":295997883,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":83,"us":296118276,"commandSeq":61}
+[KLINE RAW] Total=9 Hex=6000600006A0504577
+{"bus":"honda","txUs":296188220,"lastRxUs":296197867,"txHex":"7205711107","rxHex":"6000600006A0504577","txBytes":5,"rxBytes":9,"truncated":false,"kind":"kline","seq":84,"us":296318254,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":296388218,"lastRxUs":296397988,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":85,"us":296518270,"commandSeq":61}
+[KLINE RAW] Total=9 Hex=6000600006A0504577
+{"bus":"honda","txUs":296588220,"lastRxUs":296597871,"txHex":"7205711107","rxHex":"6000600006A0504577","txBytes":5,"rxBytes":9,"truncated":false,"kind":"kline","seq":86,"us":296718258,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":296788224,"lastRxUs":296797893,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":87,"us":296918271,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":296988214,"lastRxUs":296997915,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":88,"us":297118262,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":297188214,"lastRxUs":297198021,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":89,"us":297319264,"commandSeq":61}
+[KLINE RAW] Total=9 Hex=6000600006A0504577
+{"bus":"honda","txUs":297388214,"lastRxUs":297397873,"txHex":"7205711107","rxHex":"6000600006A0504577","txBytes":5,"rxBytes":9,"truncated":false,"kind":"kline","seq":90,"us":297518247,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":297588214,"lastRxUs":297597880,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":91,"us":297718264,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":297788214,"lastRxUs":297797929,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":92,"us":297918255,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":297988214,"lastRxUs":297998051,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":93,"us":298119264,"commandSeq":61}
+[KLINE RAW] Total=9 Hex=6000600006A0504577
+{"bus":"honda","txUs":298188214,"lastRxUs":298197859,"txHex":"7205711107","rxHex":"6000600006A0504577","txBytes":5,"rxBytes":9,"truncated":false,"kind":"kline","seq":94,"us":298318247,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":298388214,"lastRxUs":298397866,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":95,"us":298518264,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":298588214,"lastRxUs":298597957,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":96,"us":298718259,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":298788214,"lastRxUs":298798147,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":97,"us":298919264,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":298988214,"lastRxUs":298997883,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":98,"us":299118255,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":299188214,"lastRxUs":299197895,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":99,"us":299318264,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":299388214,"lastRxUs":299398078,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":100,"us":299519255,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":299588214,"lastRxUs":299597884,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":101,"us":299718264,"commandSeq":61}
+[KLINE RAW] Total=9 Hex=6000600006A0504577
+{"bus":"honda","txUs":299788210,"lastRxUs":299797858,"txHex":"7205711107","rxHex":"6000600006A0504577","txBytes":5,"rxBytes":9,"truncated":false,"kind":"kline","seq":102,"us":299918247,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":299988214,"lastRxUs":299998022,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":103,"us":300119264,"commandSeq":61}
+[KLINE RAW] Total=10 Hex=60006000060205711177
+{"bus":"honda","txUs":300188214,"lastRxUs":300198140,"txHex":"7205711107","rxHex":"60006000060205711177","txBytes":5,"rxBytes":10,"truncated":false,"kind":"kline","seq":104,"us":300319255,"commandSeq":61}
+[KLINE RAW] Total=9 Hex=6000600006A0504577
+{"bus":"honda","txUs":300388214,"lastRxUs":300397858,"txHex":"7205711107","rxHex":"6000600006A0504577","txBytes":5,"rxBytes":9,"truncated":false,"kind":"kline","seq":105,"us":300518255,"commandSeq":61}
+[RAW RX] {"type":"diag_sensor_stop"}
+{"payload":{"type":"diag_sensor_stop"},"kind":"spp_rx","seq":106,"us":300562339}
+{"payload":{"type":"diag_sensor_stopped"},"queuedBytes":32,"expectedBytes":32,"kind":"spp_tx","seq":107,"us":300563571,"commandSeq":106}
+[TX] {"type":"diag_sensor_stopped"}
+{"enabled":false,"kind":"capture","seq":108,"us":314440198}

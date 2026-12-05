@@ -21,6 +21,7 @@ SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 #include <SPIFFS.h>
 #include <esp_partition.h>
 #include <esp_timer.h>
+#include "diagnostic_trace.h"
 #include <Wire.h>
 #include <mbedtls/base64.h>
 // V26: self-contained SHA-256 streaming implementation (FIPS 180-4).
@@ -118,6 +119,7 @@ static void fpShaFree(FPSha256* ctx) {fpShaInit(ctx);}
 #define BTN_RESET_ECU_PIN       27 // hold 1.5s then release
 
 BluetoothSerial SerialBT;
+static DiagnosticTrace diagnosticTrace;
 HardwareSerial KLineSerial(2); // Honda + generic OBD
 HardwareSerial YamahaKLineSerial(1); // Dedicated Yamaha K-Line UART
 // Independent TX/RX activity LED. No delay or GPIO toggling on the protocol path.
@@ -164,30 +166,45 @@ static void fpLedActivityBegin() {
     }
 }
 static inline size_t fpLedKlineWrite(const uint8_t* data, size_t len) {
+    const bool trace = diagnosticTrace.watching();
+    const uint64_t txUs = trace ? esp_timer_get_time() : 0;
     const size_t n = KLineSerial.write(data, len);
+    if (trace) diagnosticTrace.transmitted(DiagnosticTrace::Bus::Honda, txUs, data, n);
     if (n) fpLedActivity();
     return n;
 }
 static inline size_t fpLedKlineWrite(uint8_t data) {
+    const bool trace = diagnosticTrace.watching();
+    const uint64_t txUs = trace ? esp_timer_get_time() : 0;
     const size_t n = KLineSerial.write(data);
+    if (trace) diagnosticTrace.transmitted(DiagnosticTrace::Bus::Honda, txUs, &data, n);
     if (n) fpLedActivity();
     return n;
 }
 static inline int fpLedKlineRead() {
     const int v = KLineSerial.read();
-    if (v >= 0) fpLedActivity();
+    if (v >= 0) {
+        fpLedActivity();
+        diagnosticTrace.received(DiagnosticTrace::Bus::Honda, uint8_t(v));
+    }
     return v;
 }
 
 // V32: Yamaha activity uses the same GPIO4 LED but never accesses Honda UART2.
 static inline size_t fpLedYmhWrite(const uint8_t* data, size_t len) {
+    const bool trace = diagnosticTrace.watching();
+    const uint64_t txUs = trace ? esp_timer_get_time() : 0;
     const size_t n = YamahaKLineSerial.write(data, len);
+    if (trace) diagnosticTrace.transmitted(DiagnosticTrace::Bus::Yamaha, txUs, data, n);
     if (n) fpLedActivity();
     return n;
 }
 static inline int fpLedYmhRead() {
     const int v = YamahaKLineSerial.read();
-    if (v >= 0) fpLedActivity();
+    if (v >= 0) {
+        fpLedActivity();
+        diagnosticTrace.received(DiagnosticTrace::Bus::Yamaha, uint8_t(v));
+    }
     return v;
 }
 
@@ -1667,17 +1684,21 @@ void sendJson(JsonDocument& doc) {
     serializeJson(doc, out);
     if (!SerialBT.hasClient()) { Serial.println("[BT NO CLIENT] " + out); return; }
     const char* type = doc["type"] | "";
+    const size_t expected = out.length() + 2;
+    size_t queued;
     if (strcmp(type, "upload_result") == 0 || strcmp(type, "open_bin_result") == 0) {
         String packet = out + "\r\n";
-        size_t queued = SerialBT.write(reinterpret_cast<const uint8_t*>(packet.c_str()), packet.length());
+        queued = SerialBT.write(reinterpret_cast<const uint8_t*>(packet.c_str()), packet.length());
         Serial.printf("[BT %s] queued=%u/%u client=%d\n",
                       strcmp(type, "upload_result") == 0 ? "UPLOAD_RESULT" : "OPEN_BIN_RESULT",
                       (unsigned)queued, (unsigned)packet.length(), (int)SerialBT.hasClient());
         if (queued) fpLedActivity();
         if (queued != packet.length()) Serial.println("[BT TX FAIL] BIN event not fully queued; reconnect and repeat upload");
     } else {
-        if (SerialBT.println(out)) fpLedActivity();
+        queued = SerialBT.println(out);
+        if (queued) fpLedActivity();
     }
+    diagnosticTrace.reply(out, queued, expected);
     Serial.println("[TX] " + out);
 }
 
@@ -3720,7 +3741,7 @@ static void fpButtonsBegin(){
     fpButtons.cancel(millis());
     Serial.println("[BUTTON] GPIO25 READ / GPIO26 CLEAR / GPIO27 RESET; active LOW; CLEAR/RESET hold 1500ms then release");
 }
-void processCommand(const String& line) {
+void processCommand(const String& line, bool fromSpp = false) {
     fpButtons.cancel(millis()); // no stale press across a synchronous command
     if (line.indexOf("_chunk") == -1) {
         Serial.println("[RAW RX] " + line);
@@ -3744,6 +3765,7 @@ void processCommand(const String& line) {
 
     cmd.trim();
     cmd.toLowerCase();
+    diagnosticTrace.command(cmd, line, fromSpp);
     if (cmd == "write") {
         fpWaitWrite = false;
         Serial.println("[WRITE RX] Explicit command parsed");
@@ -4596,7 +4618,7 @@ void loop() {
     if(Serial.available())fpButtons.cancel(millis());
     // Explicit local fallback if the Android app stops at upload_result.
     static String localLine;static bool localOverflow=false;
-    while(Serial.available()){char c=char(Serial.read());if(c=='\n'||c=='\r'){if(!localOverflow){localLine.trim();if(localLine=="INFO"&&!isUploading){processCommand("{\"type\":\"cmd\",\"name\":\"INFO\"}");}else if(localLine=="BT RESET"&&!isUploading){Serial.println("[BT RESET] restarting SPP only; ECU state retained");SerialBT.end();delay(300);bool ok=fpBtBegin();digitalWrite(LED_STATUS_PIN,ok?HIGH:LOW);Serial.printf("[BT RESET] ok=%d\n",int(ok));fpBtEpoch.fetch_add(1,std::memory_order_relaxed);}else if(localLine.startsWith("OBD PORT ")&&!isUploading&&!fpWaitWrite&&!fpRecoveryRequired&&!fpAwaitReconnect){String port=localLine.substring(9);port.trim();port.toLowerCase();if(port=="auto"||port=="honda"||port=="yamaha"){obdStop();obdPreferredPort=port;Serial.println("[OBD PORT] "+port);}else Serial.println("Usage: OBD PORT AUTO|HONDA|YAMAHA");}else if(localLine=="OBD CONNECT"&&!isUploading){processCommand("{\"type\":\"obd2_connect\",\"protocol\":\"auto\"}");}else if(localLine=="YM CONNECT"&&!isUploading){processCommand("{\"type\":\"ymh_connect\"}");}else if(localLine=="REV TEST"&&!isUploading){fpR4SelfTest();}else if(localLine.startsWith("REV ECU ")&&!isUploading){fpR4ShowHonda(localLine.substring(8));}else if(localLine.startsWith("YM CHECK ")&&!isUploading){String arg=localLine.substring(9);int split=arg.indexOf(' ');if(split>0){String ecu=arg.substring(0,split),sw=arg.substring(split+1);sw.trim();fpR4YamahaCheck(ecu,sw);}else Serial.println("Usage: YM CHECK <ECU> <SW>");}else if(localLine=="BIN CHECK"&&!isUploading){processCommand("{\"type\":\"bin_check\"}");}else if(localLine=="SH CHECK"&&!isUploading){processCommand("{\"type\":\"sh_check\"}");}else if(localLine=="WRITE BENCH"&&!isUploading){processCommand("{\"type\":\"cmd\",\"name\":\"WRITE\"}");}}localLine="";localOverflow=false;}else if(!localOverflow){if(localLine.length()<80)localLine+=c;else localOverflow=true;}}
+    while(Serial.available()){char c=char(Serial.read());if(c=='\n'||c=='\r'){if(!localOverflow){localLine.trim();if(localLine=="TRACE ON"||localLine=="TRACE OFF"){diagnosticTrace.setEnabled(localLine=="TRACE ON");}else if(localLine=="INFO"&&!isUploading){processCommand("{\"type\":\"cmd\",\"name\":\"INFO\"}");}else if(localLine=="BT RESET"&&!isUploading){Serial.println("[BT RESET] restarting SPP only; ECU state retained");SerialBT.end();delay(300);bool ok=fpBtBegin();digitalWrite(LED_STATUS_PIN,ok?HIGH:LOW);Serial.printf("[BT RESET] ok=%d\n",int(ok));fpBtEpoch.fetch_add(1,std::memory_order_relaxed);}else if(localLine.startsWith("OBD PORT ")&&!isUploading&&!fpWaitWrite&&!fpRecoveryRequired&&!fpAwaitReconnect){String port=localLine.substring(9);port.trim();port.toLowerCase();if(port=="auto"||port=="honda"||port=="yamaha"){obdStop();obdPreferredPort=port;Serial.println("[OBD PORT] "+port);}else Serial.println("Usage: OBD PORT AUTO|HONDA|YAMAHA");}else if(localLine=="OBD CONNECT"&&!isUploading){processCommand("{\"type\":\"obd2_connect\",\"protocol\":\"auto\"}");}else if(localLine=="YM CONNECT"&&!isUploading){processCommand("{\"type\":\"ymh_connect\"}");}else if(localLine=="REV TEST"&&!isUploading){fpR4SelfTest();}else if(localLine.startsWith("REV ECU ")&&!isUploading){fpR4ShowHonda(localLine.substring(8));}else if(localLine.startsWith("YM CHECK ")&&!isUploading){String arg=localLine.substring(9);int split=arg.indexOf(' ');if(split>0){String ecu=arg.substring(0,split),sw=arg.substring(split+1);sw.trim();fpR4YamahaCheck(ecu,sw);}else Serial.println("Usage: YM CHECK <ECU> <SW>");}else if(localLine=="BIN CHECK"&&!isUploading){processCommand("{\"type\":\"bin_check\"}");}else if(localLine=="SH CHECK"&&!isUploading){processCommand("{\"type\":\"sh_check\"}");}else if(localLine=="WRITE BENCH"&&!isUploading){processCommand("{\"type\":\"cmd\",\"name\":\"WRITE\"}");}}localLine="";localOverflow=false;}else if(!localOverflow){if(localLine.length()<80)localLine+=c;else localOverflow=true;}}
     static FPJsonFramer framer;
     static bool discardUntilEol = false;
     static uint32_t lastBtByte = 0;
@@ -4624,6 +4646,7 @@ void loop() {
         Serial.printf("[BT LINK] client=%d\n", (int)client);
         framer.reset(); rxBuffer = ""; discardUntilEol = false;
         previousClient = client; previousEpoch=epoch;
+        diagnosticTrace.endSession();
         // Session boundaries must not carry partial uploads or stale streaming.
         hondaLiveActive=false;hondaDiagSensorActive=false;fpYmhStop();autoMapActive=false;obdStop();
         if(isUploading)abortUpload("Bluetooth session changed; repeat upload");
@@ -4666,7 +4689,7 @@ void loop() {
                 framer.reset();rxBuffer="";discardUntilEol=false;
                 break; // let the next loop handle the link boundary before accepting a command
             }
-            processCommand(rxBuffer); // existing deserializeJson rejects invalid objects
+            processCommand(rxBuffer, true); // existing deserializeJson rejects invalid objects
             rxBuffer = "";
         }
     }
@@ -4685,4 +4708,5 @@ void loop() {
     if (SerialBT.hasClient() && !isUploading && !fpAwaitReconnect && !fpRecoveryRequired) {
         handleTelemetryStreaming();
     }
+    diagnosticTrace.flushKline();
 }

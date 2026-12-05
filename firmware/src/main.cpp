@@ -21,7 +21,7 @@ SET_LOOP_TASK_STACK_SIZE(16384);
 // ==========================================
 // KONFIGURASI PIN, VERSI, CHIP ID & MODE BENCH
 // ==========================================
-#define FIRMWARE_VERSION        "0.0.10.3"
+#define FIRMWARE_VERSION        "0.0.10.4"
 static const char* BT_DEVICE_NAME = "Node";
 #define FALLBACK_CHIP_ID        "UNINITIALIZED"
 
@@ -919,6 +919,7 @@ unsigned long hondaLiveInterval = 50;
 unsigned long lastHondaLiveMs = 0;
 
 bool hondaDiagSensorActive = false;
+static unsigned hondaDiagMissingSamples = 0;
 unsigned long hondaDiagInterval = 200;
 unsigned long lastHondaDiagMs = 0;
 
@@ -944,21 +945,73 @@ uint8_t scuI2cAddr = 0x50;
 // ==========================================
 // FUNGSI UTILITAS JSON, HEX & BASE64
 // ==========================================
+#if FP_DEBUG
+static bool captureEnabled = false;
+static bool captureDiagnostic = false;
+static uint32_t captureSequence = 0;
+static uint32_t captureCommandSequence = 0;
+
+static bool isCaptureCommand(const String& cmd) {
+    return cmd == "info" || cmd == "detect" || cmd.startsWith("diag_") ||
+        cmd == "live_start" || cmd == "live_stop";
+}
+
+static void writeCapture(JsonDocument& event, const char* kind) {
+    event["seq"] = ++captureSequence;
+    event["ms"] = millis();
+    event["kind"] = kind;
+    if (captureCommandSequence) event["commandSeq"] = captureCommandSequence;
+    String line = "TRACE ";
+    serializeJson(event, line);
+    Serial.println(line);
+}
+
+static void captureAppCommand(const String& cmd, const String& line, bool fromBle) {
+    if (!captureEnabled) return;
+    captureDiagnostic = isCaptureCommand(cmd);
+    captureCommandSequence = 0;
+    if (!captureDiagnostic) return;
+    JsonDocument event;
+    event["payload"] = serialized(line);
+    writeCapture(event, fromBle ? "ble_rx" : "usb_command");
+    captureCommandSequence = captureSequence;
+}
+
+static void captureAppReply(const String& payload, const char* type, size_t queued, size_t expected) {
+    if (!captureEnabled) return;
+    const bool live = strcmp(type, "diag_sensor") == 0 || strcmp(type, "live_data") == 0 ||
+        strcmp(type, "diag_sensor_status") == 0;
+    if (!captureDiagnostic && !live) return;
+    JsonDocument event;
+    event["payload"] = serialized(payload);
+    event["queuedBytes"] = queued;
+    event["expectedBytes"] = expected;
+    writeCapture(event, "ble_tx");
+}
+#endif
+
 void sendJson(JsonDocument& doc) {
     String out;
     serializeJson(doc, out);
     if (!SerialBT.hasClient()) { FP_PRINTLN("[BT NO CLIENT] " + out); return; }
     const char* type = doc["type"] | "";
+    size_t queued;
+    size_t expected;
     if (strcmp(type, "upload_result") == 0 || strcmp(type, "open_bin_result") == 0) {
         String packet = "\n" + out + "\r\n";
-        size_t queued = SerialBT.write(reinterpret_cast<const uint8_t*>(packet.c_str()), packet.length());
+        expected = packet.length();
+        queued = SerialBT.write(reinterpret_cast<const uint8_t*>(packet.c_str()), expected);
         FP_PRINTF("[BT %s] queued=%u/%u client=%d\n",
                       strcmp(type, "upload_result") == 0 ? "UPLOAD_RESULT" : "OPEN_BIN_RESULT",
                       (unsigned)queued, (unsigned)packet.length(), (int)SerialBT.hasClient());
         if (queued != packet.length()) FP_PRINTLN("[BT TX FAIL] BIN event not fully queued; repeat upload after timeout");
     } else {
-        SerialBT.println(out);
+        expected = out.length() + 2;
+        queued = SerialBT.println(out);
     }
+    #if FP_DEBUG
+    captureAppReply(out, type, queued, expected);
+    #endif
     FP_PRINTLN("[TX] " + out);
 }
 
@@ -995,6 +1048,24 @@ String encodeHex(const uint8_t* data, size_t len) {
     return hex;
 }
 
+#if FP_DEBUG
+// Record after the UART read window so USB writes do not interrupt reception.
+static void captureKline(uint32_t txMs, const uint8_t* tx, size_t sent,
+                         const uint8_t* rx, size_t received) {
+    if (!captureEnabled || (!captureDiagnostic && !hondaLiveActive && !hondaDiagSensorActive)) return;
+    JsonDocument event;
+    event["txMs"] = txMs;
+    event["txHex"] = encodeHex(tx, sent);
+    event["rxHex"] = encodeHex(rx, received);
+    writeCapture(event, "kline");
+}
+#define CAPTURE_KLINE_START() const uint32_t captureTxMs = millis()
+#define CAPTURE_KLINE(tx, sent, rx, received) captureKline(captureTxMs, tx, sent, rx, received)
+#else
+#define CAPTURE_KLINE_START() ((void)0)
+#define CAPTURE_KLINE(tx, sent, rx, received) ((void)0)
+#endif
+
 uint8_t calcHondaChecksum(const uint8_t* data, size_t len) {
     uint8_t sum = 0;
     for (size_t i = 0; i < len; i++) {
@@ -1011,7 +1082,8 @@ size_t klineExchange(const uint8_t* txData, size_t txLen, uint8_t* rxOut, size_t
         KLineSerial.read();
     }
 
-    KLineSerial.write(txData, txLen);
+    CAPTURE_KLINE_START();
+    const size_t sent = KLineSerial.write(txData, txLen);
     KLineSerial.flush();
 
     size_t totalRead = 0;
@@ -1023,6 +1095,7 @@ size_t klineExchange(const uint8_t* txData, size_t txLen, uint8_t* rxOut, size_t
         } else { delay(1); }
     }
 
+    CAPTURE_KLINE(txData, sent, rxOut, totalRead);
     FP_PRINTLN("[KLINE RAW] Total=" + String(totalRead) + " Hex=" + encodeHex(rxOut, totalRead));
 
     // Cek dan potong echo TX dari transceiver single-wire K-Line (L9637D / MC33290)
@@ -1063,7 +1136,8 @@ static bool hondaConnectExchange(const uint8_t* tx, size_t txLen, bool ack,
     // Drain stale bytes only before TX. Never purge immediately after TX.
     while (KLineSerial.available()) KLineSerial.read();
     FP_PRINTLN("[KLINE TX] " + encodeHex(tx, txLen));
-    KLineSerial.write(tx, txLen);
+    CAPTURE_KLINE_START();
+    const size_t sent = KLineSerial.write(tx, txLen);
     KLineSerial.flush();
     const unsigned long start = millis();
     bool valid = false;
@@ -1078,6 +1152,7 @@ static bool hondaConnectExchange(const uint8_t* tx, size_t txLen, bool ack,
         }
         delay(1);
     }
+    CAPTURE_KLINE(tx, sent, raw, n);
     if (!ack && valid) id = encodeHex(raw + offset + 4, 5);
     FP_PRINTLN(String(ack ? "[KLINE WAKEUP]" : "[KLINE ECM_ID]") +
                    " Total=" + String(n) + " Hex=" + encodeHex(raw, n));
@@ -1218,7 +1293,9 @@ static bool fpReadMainTable(uint8_t table, uint8_t* out, size_t& length) {
     req[4] = calcHondaChecksum(req,4);
     uint8_t raw[64]; size_t n=0,off=0,len=0;
     while (KLineSerial.available()) KLineSerial.read();
-    KLineSerial.write(req,sizeof(req)); KLineSerial.flush();
+    CAPTURE_KLINE_START();
+    const size_t sent = KLineSerial.write(req,sizeof(req));
+    KLineSerial.flush();
     const unsigned long start=millis();
     while (millis()-start<120 && n<sizeof(raw)) {
         while (KLineSerial.available() && n<sizeof(raw)) {
@@ -1226,11 +1303,12 @@ static bool fpReadMainTable(uint8_t table, uint8_t* out, size_t& length) {
         }
         if(findHondaDiagFrame(raw,n,0x02,0x71,table,5,off,len)) {
             const size_t expected=table==0x17?24:25;
-            if(len==expected) { memcpy(out,raw+off,len); length=len; return true; }
-            if(len==5) { FP_PRINTF("[LIVE EMPTY] TABLE=%02X\n",table); return false; }
+            if(len==expected) { CAPTURE_KLINE(req, sent, raw, n); memcpy(out,raw+off,len); length=len; return true; }
+            if(len==5) { CAPTURE_KLINE(req, sent, raw, n); FP_PRINTF("[LIVE EMPTY] TABLE=%02X\n",table); return false; }
         }
         delay(1);
     }
+    CAPTURE_KLINE(req, sent, raw, n);
     FP_PRINTLN("[LIVE INVALID] TABLE="+String(table,HEX)+" RX="+encodeHex(raw,n));
     return false;
 }
@@ -1279,7 +1357,8 @@ static bool hondaReadAuxTable(uint8_t table, uint8_t* out, size_t& length) {
     size_t n = 0, off = 0, len = 0;
     const size_t expected = table == 0x20 ? 8 : 11;
     while (KLineSerial.available()) KLineSerial.read();
-    KLineSerial.write(req, sizeof(req));
+    CAPTURE_KLINE_START();
+    const size_t sent = KLineSerial.write(req, sizeof(req));
     KLineSerial.flush();
     const unsigned long start = millis();
     while (millis() - start < 100 && n < sizeof(raw)) {
@@ -1289,6 +1368,7 @@ static bool hondaReadAuxTable(uint8_t table, uint8_t* out, size_t& length) {
         }
         if (findHondaDiagFrame(raw, n, 0x02, 0x71, table, expected, off, len)
             && len == expected) {
+            CAPTURE_KLINE(req, sent, raw, n);
             memcpy(out, raw + off, len);
             length = len;
             FP_PRINTLN("[KLINE AUX OK] " + encodeHex(out, length));
@@ -1296,6 +1376,7 @@ static bool hondaReadAuxTable(uint8_t table, uint8_t* out, size_t& length) {
         }
         delay(1);
     }
+    CAPTURE_KLINE(req, sent, raw, n);
     FP_PRINTLN("[KLINE AUX FAIL] Table=" + String(table, HEX) + " RX=" + encodeHex(raw, n));
     return false;
 }
@@ -1712,7 +1793,12 @@ static bool fpShReadDtcPage(uint8_t service, uint8_t page, uint8_t* out, size_t&
     uint8_t raw[64]; size_t n=0,off=0,frameLen=0;
     while(KLineSerial.available()) KLineSerial.read();
     FP_PRINTLN("[KLINE DTC TX] " + encodeHex(req,sizeof(req)));
-    if(KLineSerial.write(req,sizeof(req)) != sizeof(req)) return false;
+    CAPTURE_KLINE_START();
+    const size_t sent = KLineSerial.write(req, sizeof(req));
+    if (sent != sizeof(req)) {
+        CAPTURE_KLINE(req, sent, raw, n);
+        return false;
+    }
     KLineSerial.flush();
     const unsigned long start=millis();
     while(millis()-start<180 && n<sizeof(raw)) {
@@ -1721,10 +1807,12 @@ static bool fpShReadDtcPage(uint8_t service, uint8_t page, uint8_t* out, size_t&
         }
         if(findHondaDiagFrame(raw,n,0x02,service,page,6,off,frameLen) &&
            (frameLen-6)%2==0) {
+            CAPTURE_KLINE(req, sent, raw, n);
             memcpy(out,raw+off,frameLen); len=frameLen; return true;
         }
         delay(1);
     }
+    CAPTURE_KLINE(req, sent, raw, n);
     FP_PRINTLN("[KLINE DTC INVALID] RX="+encodeHex(raw,n));
     return false;
 }
@@ -2355,7 +2443,7 @@ static void fwCommand(const String& cmd,JsonDocument& doc){
     fwAbort("Perintah update tidak valid");
 }
 
-void processCommand(const String& line) {
+void processCommand(const String& line, bool fromBle = false) {
     if (line.indexOf("_chunk") == -1) {
         FP_PRINTLN("[RAW RX] " + line);
     }
@@ -2378,6 +2466,9 @@ void processCommand(const String& line) {
 
     cmd.trim();
     cmd.toLowerCase();
+    #if FP_DEBUG
+    captureAppCommand(cmd, line, fromBle);
+    #endif
     if(fwRestartPending)return;
     if(cmd=="fw_status"||cmd=="fw_start"||cmd=="fw_chunk"||cmd=="fw_end"||cmd=="fw_cancel"){fwCommand(cmd,doc);return;}
     if(fwActive){JsonDocument r;r["type"]="error";r["cmd"]=cmd;r["ok"]=false;r["error"]="Firmware update active";sendJson(r);return;}
@@ -2742,19 +2833,27 @@ void processCommand(const String& line) {
     }
     else if (cmd == "diag_sensor_start") {
         if (!isSimulationMode) {
-            if (fpIsShindengenLive()) {
-                String actual;
-                bool ok = hondaReadEcmId(actual);
-                if (!ok) ok = hondaKlineWakeup() && hondaReadEcmId(actual);
-                if (!ok || !actual.equalsIgnoreCase(detectedEcuId)) {
-                    hondaLiveActive=false; hondaDiagSensorActive=false;
-                    JsonDocument error; error["type"]="error"; error["cmd"]=cmd;
-                    error["ok"]=false; error["message"]="ECU live session invalid; run INFO"; sendJson(error); return;
-                }
-                fpResetShLive();
-                FP_PRINTLN("[LIVE PROFILE] SHINDENGEN TABLE17 -> TABLE11 fallback");
-            } else hondaKlineWakeup();
+            const bool hasDetectedId = detectedEcuId.length() > 0;
+            String actual;
+            bool ok = hasDetectedId && hondaReadEcmId(actual);
+            if (!ok) {
+                ok = hondaKlineWakeup();
+                if (ok && hasDetectedId) ok = hondaReadEcmId(actual);
+            }
+            if (!ok || (hasDetectedId && !actual.equalsIgnoreCase(detectedEcuId))) {
+                hondaLiveActive = false;
+                hondaDiagSensorActive = false;
+                JsonDocument error;
+                error["type"] = "error";
+                error["cmd"] = cmd;
+                error["ok"] = false;
+                error["message"] = "K-Line ECU tidak siap. Cek kontak lalu jalankan Info ECU.";
+                sendJson(error);
+                return;
+            }
+            if (fpIsShindengenLive()) fpResetShLive();
         }
+        hondaDiagMissingSamples = 0;
         hondaDiagInterval = doc["interval"] | 200;
         if (hondaDiagInterval < 200) hondaDiagInterval = 200;
         hondaLiveActive = false; // V18: prevent live_data from masking diag_sensor
@@ -3068,6 +3167,19 @@ void handleTelemetryStreaming() {
         const bool diagnostic = hondaDiagSensorActive && !hondaLiveActive;
         doc["type"] = diagnostic ? "diag_sensor" : "live_data";
 
+        if (diagnostic && !isSimulationMode) {
+            if (hasRealData) hondaDiagMissingSamples = 0;
+            else if (hondaDiagMissingSamples < 3 && ++hondaDiagMissingSamples == 3) {
+                JsonDocument status;
+                status["type"] = "diag_sensor_status";
+                status["ok"] = false;
+                status["message"] = "Tidak ada respons sensor K-Line yang valid.";
+                status["ecmId"] = detectedEcuId;
+                status["table"] = shLive ? fpShLiveTable : 0x11;
+                sendJson(status);
+            }
+        }
+
         if (hasRealData && tableLen == 24 && table11[3]==0x17) {
             FPShLive v{};
             if (!fpDecodeTable17(table11,tableLen,v)) return;
@@ -3211,7 +3323,14 @@ void loop() {
     // Explicit local fallback if the Android app stops at upload_result.
     #if FP_DEBUG
     static String localLine;static bool localOverflow=false;
-    while(Serial.available()){char c=char(Serial.read());if(c=='\n'||c=='\r'){if(!localOverflow){localLine.trim();if(localLine=="INFO"&&!isUploading){processCommand("{\"type\":\"cmd\",\"name\":\"INFO\"}");}else if(localLine=="BT RESET"&&!isUploading){SerialBT.resetLink();}else if(localLine=="SH CHECK"&&!isUploading){processCommand("{\"type\":\"sh_check\"}");}else if(localLine=="WRITE BENCH"&&!isUploading){processCommand("{\"type\":\"cmd\",\"name\":\"WRITE\"}");}}localLine="";localOverflow=false;}else if(!localOverflow){if(localLine.length()<80)localLine+=c;else localOverflow=true;}}
+    while(Serial.available()){char c=char(Serial.read());if(c=='\n'||c=='\r'){if(!localOverflow){localLine.trim();if(localLine=="TRACE ON"||localLine=="TRACE OFF"){
+        captureEnabled = localLine == "TRACE ON";
+        captureDiagnostic = false;
+        captureCommandSequence = 0;
+        JsonDocument event;
+        event["enabled"] = captureEnabled;
+        writeCapture(event, "capture");
+    }else if(localLine=="INFO"&&!isUploading){processCommand("{\"type\":\"cmd\",\"name\":\"INFO\"}");}else if(localLine=="BT RESET"&&!isUploading){SerialBT.resetLink();}else if(localLine=="SH CHECK"&&!isUploading){processCommand("{\"type\":\"sh_check\"}");}else if(localLine=="WRITE BENCH"&&!isUploading){processCommand("{\"type\":\"cmd\",\"name\":\"WRITE\"}");}}localLine="";localOverflow=false;}else if(!localOverflow){if(localLine.length()<80)localLine+=c;else localOverflow=true;}}
     #endif
     static FPJsonFramer framer;
     static bool discardUntilEol = false;
@@ -3224,6 +3343,10 @@ void loop() {
         FP_PRINTF("[BT LINK] client=%d\n", (int)client);
         framer.reset(); rxBuffer = ""; discardUntilEol = false;
         previousClient = client; previousEpoch=epoch;
+        #if FP_DEBUG
+        captureDiagnostic = false;
+        captureCommandSequence = 0;
+        #endif
         // Session boundaries must not carry partial uploads or stale streaming.
         hondaLiveActive=false;hondaDiagSensorActive=false;ymhLiveActive=false;autoMapActive=false;obdStop();
         if(isUploading)abortUpload("Bluetooth session changed; repeat upload");
@@ -3256,7 +3379,7 @@ void loop() {
             continue;
         }
         if (r == FPJsonFramer::Complete) {
-            processCommand(rxBuffer); // existing deserializeJson rejects invalid objects
+            processCommand(rxBuffer, true); // existing deserializeJson rejects invalid objects
             rxBuffer = "";
         }
     }

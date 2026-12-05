@@ -14,9 +14,13 @@ int id card_icon 0x7f030003
 int id card_title 0x7f030004
 int id content 0x7f030005
 int id header 0x7f030006
-int id scroll 0x7f030007
-int id subtitle 0x7f030008
-int id title 0x7f030009
+int id live_content 0x7f030007
+int id live_controls 0x7f030008
+int id scroll 0x7f030009
+int id sensor_content 0x7f03000a
+int id sensor_scroll 0x7f03000b
+int id subtitle 0x7f03000c
+int id title 0x7f03000d
 int layout activity_main 0x7f040000
 int layout feature_card 0x7f040001
 int mipmap ic_launcher 0x7f050000

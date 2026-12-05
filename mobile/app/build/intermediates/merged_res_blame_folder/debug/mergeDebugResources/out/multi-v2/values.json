@@ -6,6 +6,45 @@
                 {
                     "source": "/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/res/values/colors.xml",
                     "from": {
+                        "startLines": "-1",
+                        "startColumns": "-1",
+                        "startOffsets": "-1"
+                    },
+                    "to": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endColumns": "49",
+                        "endOffsets": "100"
+                    }
+                },
+                {
+                    "source": "/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/res/values/styles.xml",
+                    "from": {
+                        "startLines": "1",
+                        "startColumns": "4",
+                        "startOffsets": "16",
+                        "endLines": "9",
+                        "endColumns": "12",
+                        "endOffsets": "526"
+                    },
+                    "to": {
+                        "startLines": "3",
+                        "startColumns": "4",
+                        "startOffsets": "105",
+                        "endLines": "11",
+                        "endColumns": "12",
+                        "endOffsets": "615"
+                    }
+                }
+            ]
+        },
+        {
+            "outputFile": "/home/rnd/.gradle/daemon/8.9/com.ecupro.nativeapp-mergeDebugResources-2:/values/values.xml",
+            "map": [
+                {
+                    "source": "/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/res/values/colors.xml",
+                    "from": {
                         "startLines": "0",
                         "startColumns": "11",
                         "startOffsets": "11",

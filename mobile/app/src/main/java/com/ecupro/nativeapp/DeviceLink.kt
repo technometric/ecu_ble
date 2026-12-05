@@ -76,10 +76,11 @@ class DeviceLink(private val context: Context, private val onMessage: (JSONObjec
             if (e.kind == kind) { check(e.status == 0) { "Operasi antarmuka gagal ($kind)" }; return }
         }
     }
-    fun pairedFlashPro(): List<BluetoothDevice> =
+    fun pairedClassicDevices(): List<BluetoothDevice> =
         context.getSystemService(BluetoothManager::class.java).adapter?.bondedDevices.orEmpty()
-            .filter { it.name.equals("FLASHPRO", ignoreCase = true) }
-            .sortedBy { it.address }
+            .filter { it.type != BluetoothDevice.DEVICE_TYPE_LE }
+            .sortedWith(compareBy<BluetoothDevice> { !it.name.orEmpty().contains("FLASHPRO", ignoreCase = true) }
+                .thenBy { it.address })
 
     fun connect(classicAddress: String? = null): JSONObject {
         close(); events.clear(); messages.clear(); mtu = 23
@@ -107,7 +108,7 @@ class DeviceLink(private val context: Context, private val onMessage: (JSONObjec
         } catch (e: Exception) { close(); throw e }
     }
     private fun connectFlashPro(address: String): JSONObject {
-        val device = pairedFlashPro().firstOrNull { it.address == address }
+        val device = pairedClassicDevices().firstOrNull { it.address == address }
             ?: error("Pasangkan perangkat FLASHPRO di pengaturan Bluetooth")
         val socket = device.createRfcommSocketToServiceRecord(SPP)
         classic = socket

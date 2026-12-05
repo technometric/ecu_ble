@@ -50,3 +50,20 @@ Firmware memeriksa target chip, ukuran, urutan blok, CRC32, dan validitas image 
 1. Buka aplikasi dan berikan izin Perangkat di Sekitar. Nyalakan ESP32 dan periksa koneksi otomatis.
 2. Tanpa ECU, tekan INFO dan periksa bahwa aplikasi melaporkan ECU belum terdeteksi. Restart ESP32 dan periksa koneksi ulang.
 3. Dengan ECU di bench, uji INFO, sensor live, dan pembacaan DTC. Gunakan halaman PIN ECU untuk melihat referensi konektor dan cocokkan dengan diagram servis model ECU.
+
+## Rekam transaksi diagnostik lewat USB
+
+Firmware debug ECUPro mendukung capture Honda untuk Info ECU, Live Diagnostic, dan DTC. Pilih environment `esp32c3` untuk port USB–UART board atau `esp32c3_usb_trace` untuk port USB Serial/JTAG bawaan ESP32-C3. Buka monitor pada 115200 baud. Ganti contoh port sesuai perangkat.
+
+```bash
+pio device monitor -d firmware -e esp32c3_usb_trace -p /dev/ttyACM0 -b 115200 --echo --filter log2file
+```
+
+Ketik `TRACE ON` lalu Enter sebelum menekan Info ECU di aplikasi. Jalankan Live Diagnostic dan operasi DTC yang tersedia, lalu ketik `TRACE OFF`. Filter `log2file` menyimpan sesi monitor ke file. Baris dengan awalan `TRACE ` berisi satu objek JSON per baris.
+
+- `ble_rx` berisi perintah JSON dari aplikasi.
+- `kline` memuat `txHex` dari ESP32 dan `rxHex` mentah yang dibaca UART. Respons mentah bisa diawali echo permintaan. Nilai RX kosong berarti UART tidak membaca byte dalam jendela transaksi.
+- `ble_tx` memuat payload JSON dari firmware dan jumlah byte yang diantrekan versus ukuran frame. Antrean sukses menunjukkan frame diterima oleh transport lokal ESP32.
+- `seq` berurutan dalam satu boot. `ms` dan `txMs` dihitung sejak boot. `commandSeq` merujuk ke perintah diagnostik yang memicu transaksi ketika tersedia.
+
+Capture UART merekam byte dan waktu transaksi. Untuk gelombang wake-up atau timing tiap byte, gunakan capture fisik K-Line.

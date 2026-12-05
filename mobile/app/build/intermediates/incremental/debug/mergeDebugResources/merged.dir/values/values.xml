@@ -2,5 +2,12 @@
 <resources>
     <color name="icon_background">#142033</color>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
-<item name="android:fontFamily">sans</item><item name="android:colorAccent">#137D70</item><item name="android:windowLightStatusBar">true</item><item name="android:statusBarColor">#F4F5F8</item><item name="android:navigationBarColor">#151D2D</item><item name="android:windowBackground">#F4F5F8</item><item name="android:windowActionModeOverlay">true</item></style>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#5261DB</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#F2F5FD</item>
+        <item name="android:navigationBarColor">#182355</item>
+        <item name="android:windowBackground">#F2F5FD</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
 </resources>

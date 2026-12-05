@@ -3,20 +3,31 @@ package com.ecupro.nativeapp
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.OpenableColumns
+import android.provider.Settings
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.util.Base64
 import android.util.Log
 import android.view.Gravity
 import android.view.View
+import android.view.Window
 import android.view.WindowManager
 import android.widget.*
 import org.json.JSONObject
@@ -30,9 +41,14 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private lateinit var prefs: android.content.SharedPreferences
     private lateinit var pins: JSONObject
+    private val mapCatalog by lazy {
+        val source = assets.open("map_catalog.json").bufferedReader().use { it.readText() }
+        MapCatalog(JSONObject(source))
+    }
     private var page = "home"
     private var connected = false
     private var busy = false
+    private var connecting = false
     private var streaming = false
     private var updating = false
     private var destroyed = false
@@ -46,17 +62,23 @@ class MainActivity : Activity() {
     private var fwProgress = 0
     private var fwMessage = "Pilih file firmware dari penyimpanan HP."
     private var liveText: TextView? = null
+    private var liveGear: TextView? = null
+    private var liveIssue: String? = null
     private var telemetry: TelemetryView? = null
     private val rpmHistory = ArrayDeque<Float?>()
     private var brand = "HONDA"
     private var chart = false
     private var dtcStatus = "Tekan Read DTC untuk memindai ECU."
-    private var dtcAction: String? = null
+    private var dtcAction: DtcOperation? = null
+    private var dtcDialog: Dialog? = null
+    private var dtcDialogContent: LinearLayout? = null
+    private var dtcConfirmation: Dialog? = null
+    private var resumeLiveAfterDtc = false
     private var dtcResult: JSONObject? = null
     private var dtcScan: JSONObject? = null
     private val liveTimeout = Runnable {
         if (streaming) {
-            live = JSONObject()
+            liveIssue = "Belum ada paket sensor dari perangkat. Cek kontak ECU dan ulangi Info ECU."
             updateTelemetry()
         }
     }
@@ -64,11 +86,14 @@ class MainActivity : Activity() {
     private var progressBar: ProgressBar? = null
     private var fwText: TextView? = null
     private val pending get() = prefs.getString("pending_slot", null)
-    private val ink = Color.parseColor("#202631")
-    private val muted = Color.parseColor("#475569")
-    private val teal = Color.parseColor("#147D70")
-    private val red = Color.parseColor("#CC383C")
-    private val blue = Color.parseColor("#2566AD")
+    private val ink = Color.parseColor("#1C2550")
+    private val muted = Color.parseColor("#4C5A78")
+    private val teal = Color.parseColor("#08736D")
+    private val red = Color.parseColor("#B82F59")
+    private val blue = Color.parseColor("#2459B6")
+    private val violet = Color.parseColor("#5344B9")
+    private val amber = Color.parseColor("#935207")
+    private val border = Color.parseColor("#DCE4FA")
     private val reconnect = Runnable { connect() }
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
     private fun ui(f: () -> Unit) { handler.post { if (!destroyed) f() } }
@@ -87,34 +112,49 @@ class MainActivity : Activity() {
     }
     private fun log(e: Throwable) { if (BuildConfig.DEBUG) Log.d("ECUPRO", "Operation", e) }
     private fun schedule() { handler.removeCallbacks(reconnect); if (!destroyed && !connected) handler.postDelayed(reconnect, 4000) }
-    @android.annotation.SuppressLint("MissingPermission")
     private fun chooseInterface() {
-        if (busy) return
+        if (updating || (busy && !connecting)) return
         if (Build.VERSION.SDK_INT >= 31 &&
             checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
         ) {
-            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 10)
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 11)
             return
         }
-        val paired = link.pairedFlashPro()
-        val labels = listOf("ESP32-C3 • BLE") + paired.map { "FLASHPRO • ${it.address}" }
+        val choices = arrayOf("ESP32-C3 • BLE", "FLASHPRO • Bluetooth Classic (SPP)")
         AlertDialog.Builder(this).setTitle("Pilih perangkat")
-            .setMessage(if (paired.isEmpty()) "Pasangkan FLASHPRO di pengaturan Bluetooth Android." else null)
-            .apply {
-                if (paired.isEmpty()) {
-                    setPositiveButton(labels.first()) { _, _ -> selectInterface(null) }
-                } else {
-                    setItems(labels.toTypedArray()) { _, index ->
-                        selectInterface(paired.getOrNull(index - 1)?.address)
-                    }
-                }
+            .setSingleChoiceItems(choices, if (classicAddress == null) 0 else 1) { dialog, index ->
+                dialog.dismiss()
+                if (index == 0) selectInterface(null) else chooseClassicDevice()
             }
             .setNegativeButton("Batal", null)
             .show()
     }
 
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun chooseClassicDevice() {
+        val paired = link.pairedClassicDevices()
+        if (paired.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("Bluetooth Classic (SPP)")
+                .setMessage("Pasangkan FLASHPRO atau simulator di pengaturan Bluetooth Android, lalu pilih perangkatnya di ECUPro.")
+                .setPositiveButton("Buka Bluetooth") { _, _ ->
+                    startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                }
+                .setNegativeButton("Kembali") { _, _ -> chooseInterface() }
+                .show()
+            return
+        }
+        val labels = paired.map { "${it.name ?: "Perangkat"} • ${it.address}" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Pilih perangkat Bluetooth Classic")
+            .setItems(labels) { _, index -> selectInterface(paired[index].address) }
+            .setNeutralButton("Pengaturan Bluetooth") { _, _ ->
+                startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            }
+            .setNegativeButton("Kembali") { _, _ -> chooseInterface() }
+            .show()
+    }
+
     private fun selectInterface(address: String?) {
-        if (busy || classicAddress == address) return
+        if (updating || (busy && !connecting) || classicAddress == address) return
         classicAddress = address
         prefs.edit().putString("flashpro_address", address).apply()
         handler.removeCallbacks(reconnect)
@@ -122,11 +162,24 @@ class MainActivity : Activity() {
         connected = false
         device = JSONObject()
         resetDiagnostic()
+        if (connecting) {
+            status = "Mengganti perangkat…"
+            render()
+        } else connect()
+    }
+
+    private fun connectionAttemptFinished(address: String?): Boolean {
+        connecting = false
+        busy = false
+        if (classicAddress == address) return true
+        link.close()
         connect()
+        return false
     }
 
     private fun lost() {
         connected = false
+        dismissDtc()
         device = JSONObject()
         resetDiagnostic()
         if (!updating) page = "home"
@@ -138,6 +191,7 @@ class MainActivity : Activity() {
     private fun resetDiagnostic() {
         ecu = JSONObject()
         live = JSONObject()
+        liveIssue = null
         streaming = false
         chart = false
         rpmHistory.clear()
@@ -154,11 +208,15 @@ class MainActivity : Activity() {
             status = "Izinkan akses perangkat di sekitar"; render(); return
         }
         val address = classicAddress
-        busy = true; status = "Menghubungkan perangkat..."; render()
+        connecting = true
+        busy = true
+        status = if (address == null) "Menghubungkan ESP32-C3 lewat BLE…" else "Menghubungkan Bluetooth Classic…"
+        render()
         worker.execute {
             try {
                 val id = link.connect(address)
                 ui {
+                    if (!connectionAttemptFinished(address)) return@ui
                     if (link.isAlive()) {
                         connected = true; device = id; ecu = JSONObject(); live = JSONObject(); status = if (address == null) "ESP32-C3 terhubung lewat BLE" else "FLASHPRO terhubung lewat Bluetooth Classic"
                         pending?.takeIf { address == null }?.let { slot ->
@@ -168,31 +226,47 @@ class MainActivity : Activity() {
                             if (same && match) prefs.edit().remove("pending_slot").remove("pending_id").apply()
                         }
                     } else lost()
-                    busy = false; render(); if (!connected) schedule()
+                    render(); if (!connected) schedule()
                 }
-            } catch (e: Exception) { log(e); ui { busy = false; connected = false; status = if (address == null) "Menunggu ESP32-C3 menyala" else "FLASHPRO belum terhubung. ${e.message.orEmpty()}"; render(); schedule() } }
+            } catch (e: Exception) {
+                log(e)
+                ui {
+                    if (!connectionAttemptFinished(address)) return@ui
+                    connected = false
+                    status = if (address == null) "Menunggu ESP32-C3 menyala"
+                    else "FLASHPRO belum terhubung. ${e.message.orEmpty()}"
+                    render()
+                    schedule()
+                }
+            }
         }
     }
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 10) connect()
+        if (requestCode == 11 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) chooseInterface()
     }
     override fun onResume() { super.onResume(); if (::link.isInitialized && !connected && !busy) connect() }
     private fun receive(m: JSONObject) {
         when (m.optString("type")) {
-            "detect_result" -> if (connected && page == "vehicle" && brand == "HONDA") ecu = m
-            "diag_sensor" -> if (connected && streaming && page == "live") {
+            "diag_sensor", "live_data" -> if (connected && streaming && page == "live" && hasSensorData(m)) {
                 live = m
+                liveIssue = null
                 if (rpmHistory.size == 120) rpmHistory.removeFirst()
                 rpmHistory.addLast(m.optDouble("rpm").toFloat().takeIf { it.isFinite() })
                 updateTelemetry()
                 handler.removeCallbacks(liveTimeout)
                 handler.postDelayed(liveTimeout, 3000)
             }
+            "diag_sensor_status" -> if (connected && streaming && page == "live") {
+                liveIssue = m.optString("message")
+                handler.removeCallbacks(liveTimeout)
+                updateTelemetry()
+            }
             "error" -> if (connected && page == "live" && m.optString("cmd") == "diag_sensor_start") {
                 streaming = false
                 handler.removeCallbacks(liveTimeout)
-                status = m.optString("message", "Live data gagal dimulai")
+                liveIssue = m.optString("error", m.optString("message", "Live data gagal dimulai"))
                 render()
             }
             "diag_clear_result", "diag_reset_result" -> if (dtcAction != null) dtcResult = m
@@ -216,8 +290,14 @@ class MainActivity : Activity() {
         ecu = JSONObject()
         operation {
             try {
-                link.ask("info", "detect_result", timeout = 20)
-                ui { if (connected) status = "INFO ECU selesai" }
+                val result = link.ask("info", "detect_result", timeout = 20)
+                ui {
+                    if (connected && page == "vehicle") {
+                        ecu = result
+                        status = "INFO ECU selesai"
+                        if (ecu.optBoolean("success") && ecu.optString("rawId").isNotBlank()) go("mapCatalog")
+                    }
+                }
             } catch (e: Exception) {
                 log(e)
                 ui { if (connected) status = "ECU tidak merespons INFO" }
@@ -225,17 +305,24 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun startLive() {
+    private fun startLive(keepHistory: Boolean = false) {
         if (!connected || busy) return
         streaming = true
-        live = JSONObject()
-        rpmHistory.clear()
-        handler.postDelayed(liveTimeout, 3000)
+        if (!keepHistory) {
+            live = JSONObject()
+            rpmHistory.clear()
+        }
+        liveIssue = null
+        handler.postDelayed(liveTimeout, 5000)
         operation {
             try {
                 link.send("diag_sensor_start", JSONObject().put("interval", 250))
             } catch (e: Exception) {
-                ui { streaming = false; handler.removeCallbacks(liveTimeout) }
+                ui {
+                    streaming = false
+                    liveIssue = "Perintah Start Live gagal dikirim."
+                    handler.removeCallbacks(liveTimeout)
+                }
                 throw e
             }
         }
@@ -243,8 +330,10 @@ class MainActivity : Activity() {
 
     private fun stopDiagnosticStream() {
         link.ask("diag_sensor_stop", "diag_sensor_stopped")
+        link.send("live_stop")
         ui {
             streaming = false
+            liveIssue = null
             handler.removeCallbacks(liveTimeout)
         }
     }
@@ -254,14 +343,27 @@ class MainActivity : Activity() {
         if (destination != null) ui { if (connected) go(destination) }
     }
 
-    private fun runDtc(command: String, working: String) {
-        if (!connected || busy) return
-        dtcAction = working
+    private enum class DtcOperation(
+        val command: String, val caption: String, val label: String,
+        val busyLabel: String, val progressLabel: String, val working: String
+    ) {
+        READ("diag_read_dtc", "SCAN", "READ DTC", "SCANNING", "SCANNING DTC", "Memindai kode DTC…"),
+        CLEAR("diag_clear_dtc", "CLR", "CLEAR DTC", "CLEARING", "CLEARING MEMORY", "Menghapus kode DTC…"),
+        RESET("diag_reset_ecm", "ECM", "RESET ECM", "RESETTING", "RESETTING ECM", "Mengirim reset ECM…")
+    }
+
+    private fun runDtc(task: DtcOperation) {
+        val dialog = dtcDialog ?: return
+        if (!connected || busy || dtcAction != null || !dialog.isShowing) return
+        val wasStreaming = streaming
+        val showUntil = SystemClock.uptimeMillis() + 650
+        dtcAction = task
         dtcScan = null
         dtcResult = null
         operation {
             try {
-                link.ask(command, "diag_dtc_end", timeout = 30)
+                if (wasStreaming) stopDiagnosticStream()
+                link.ask(task.command, "diag_dtc_end", timeout = 30)
                 ui {
                     if (connected) {
                         val action = dtcResult
@@ -269,11 +371,11 @@ class MainActivity : Activity() {
                         val result = when {
                             action != null && !action.optBoolean("ok") ->
                                 action.optString("error", "ECU tidak memberi ACK")
-                            command != "diag_read_dtc" && action == null ->
+                            task != DtcOperation.READ && action == null ->
                                 "Respons tindakan ECU tidak diterima."
-                            command == "diag_reset_ecm" ->
+                            task == DtcOperation.RESET ->
                                 action?.optString("note", "Reset ECM mendapat ACK.") ?: ""
-                            command == "diag_clear_dtc" && action?.optBoolean("readbackValid") != true ->
+                            task == DtcOperation.CLEAR && action?.optBoolean("readbackValid") != true ->
                                 "Clear DTC mendapat ACK. Hasil baca ulang belum lengkap."
                             scan?.optBoolean("ok") != true ->
                                 scan?.optString("error", "Respons DTC tidak valid") ?: "Respons DTC tidak diterima"
@@ -288,26 +390,55 @@ class MainActivity : Activity() {
                 log(e)
                 ui { if (connected) dtcStatus = "Operasi DTC gagal. ${e.message.orEmpty()}" }
             } finally {
-                ui { dtcAction = null }
+                ui {
+                    handler.postDelayed({
+                        if (dtcDialog === dialog) {
+                            dtcAction = null
+                            renderDtcDialog()
+                        }
+                    }, (showUntil - SystemClock.uptimeMillis()).coerceAtLeast(0))
+                }
             }
         }
     }
 
-    private fun confirmDtc(reset: Boolean) {
-        val label = if (reset) "Reset ECM" else "Clear DTC"
-        AlertDialog.Builder(this).setTitle(label)
-            .setMessage(if (reset) "Kirim perintah reset ke ECU Honda?" else "Hapus kode tersimpan di ECU Honda?")
-            .setNegativeButton("Batal", null)
-            .setPositiveButton(label) { _, _ ->
-                val capability = if (reset) "diagResetEcm" else "diagClearDtc"
-                if (page == "dtc" && brand == "HONDA" && ecu.optBoolean("success") &&
-                    device.optBoolean(capability)
-                ) {
-                    if (reset) runDtc("diag_reset_ecm", "Mengirim reset ECM…")
-                    else runDtc("diag_clear_dtc", "Menghapus kode DTC…")
-                }
-            }.show()
+    private fun confirmResetEcm() {
+        val confirmation = Dialog(this)
+        confirmation.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val surface = vertical().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = bg(Color.WHITE, tint(amber), 24)
+            setPadding(dp(17), dp(17), dp(17), dp(17))
+        }
+        surface.addView(DtcGearView(this, amber, rotating = false), LinearLayout.LayoutParams(dp(64), dp(64)).apply {
+            bottomMargin = dp(12)
+        })
+        add(surface, text("RESET ECM?", 20, ink, true).apply {
+            gravity = Gravity.CENTER
+            letterSpacing = .06f
+        }, 8)
+        add(surface, text(
+            "Perintah ini meminta ECU mengatur ulang data adaptasi. Pastikan kendaraan dalam kondisi aman.",
+            14, muted
+        ).apply { gravity = Gravity.CENTER }, 16)
+        val actions = LinearLayout(this)
+        actions.addView(button("BATAL", accent = violet, filled = false) { confirmation.dismiss() },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        actions.addView(button("RESET ECM", accent = amber) {
+            confirmation.dismiss()
+            if (dtcDialog?.isShowing == true && brand == "HONDA" && ecu.optBoolean("success") &&
+                device.optBoolean("diagResetEcm")
+            ) runDtc(DtcOperation.RESET)
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        add(surface, actions, 0)
+        confirmation.setContentView(surface)
+        confirmation.setCanceledOnTouchOutside(false)
+        confirmation.setOnDismissListener { if (dtcConfirmation === confirmation) dtcConfirmation = null }
+        dtcConfirmation = confirmation
+        confirmation.show()
+        configureDtcWindow(confirmation, widthMargin = 46, height = -2)
     }
+
     private fun pickFirmware() {
         if (busy || pending != null) return
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }, 20)
@@ -382,38 +513,112 @@ class MainActivity : Activity() {
     private fun vertical() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     private fun bg(fill: Int, stroke: Int = 0, radius: Int = 18) = GradientDrawable().apply { setColor(fill); cornerRadius = dp(radius).toFloat(); if(stroke != 0) setStroke(dp(1),stroke) }
     private fun add(parent: LinearLayout, child: View, bottom: Int = 10) { parent.addView(child, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(bottom) }) }
-    private fun panel(title: String, body: String = "", accent: Int = ink): LinearLayout = vertical().apply { background = bg(Color.WHITE,0xffe1e4e9.toInt()); setPadding(dp(14),dp(14),dp(14),dp(14)); add(this,text(title,14,accent,true),8); if(body.isNotEmpty()) add(this,text(body,14,muted),0) }
-    private fun button(label: String, enabled: Boolean = true, action: () -> Unit) = Button(this).apply { text = label; isAllCaps = false; isEnabled = enabled; setOnClickListener { action() } }
-    private fun statusPanel() = panel(if(connected) "INTERFACE SIAP" else "INTERFACE STANDBY", status + if(connected) "\nFirmware ${device.optString("version","—")}" else "",if(connected) teal else 0xffad741e.toInt()).apply { background = bg(if(connected) 0xffe2f5ef.toInt() else 0xfffff4e2.toInt()) }
-    private fun go(next: String) { if (next != "home" && (!connected || !link.isAlive())) return; page = next; findViewById<ScrollView>(R.id.scroll).scrollTo(0,0); render() }
+    private fun gradient(start: Int, end: Int, radius: Int = 22) =
+        GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(start, end)).apply {
+            cornerRadius = dp(radius).toFloat()
+        }
+
+    private fun ripple(fill: android.graphics.drawable.Drawable, radius: Int, light: Boolean) =
+        RippleDrawable(ColorStateList.valueOf(if (light) 0x45ffffff else 0x264031af),
+            fill, bg(Color.WHITE, radius = radius))
+
+    private fun tint(color: Int) = Color.rgb(
+        (Color.red(color) + 7 * 255) / 8,
+        (Color.green(color) + 7 * 255) / 8,
+        (Color.blue(color) + 7 * 255) / 8
+    )
+
+    private fun panel(title: String, body: String = "", accent: Int = ink): LinearLayout = vertical().apply {
+        background = bg(Color.WHITE, border, 20)
+        setPadding(dp(15), dp(14), dp(15), dp(14))
+        add(this, text(title, 16, accent, true), if (body.isEmpty()) 8 else 5)
+        if (body.isNotEmpty()) add(this, text(body, 14, muted), 6)
+    }
+
+    private fun button(
+        label: String,
+        enabled: Boolean = true,
+        accent: Int = violet,
+        filled: Boolean = true,
+        action: () -> Unit
+    ) = Button(this).apply {
+        text = label
+        textSize = 14f
+        isAllCaps = false
+        isEnabled = enabled
+        minHeight = dp(48)
+        minimumHeight = dp(48)
+        minimumWidth = 0
+        setPadding(dp(13), dp(9), dp(13), dp(9))
+        setTypeface(null, Typeface.BOLD)
+        stateListAnimator = null
+        backgroundTintList = null
+        val fill = when {
+            !enabled -> bg(0xffe9edf9.toInt(), radius = 14)
+            filled -> bg(accent, radius = 14)
+            else -> bg(tint(accent), radius = 14)
+        }
+        background = ripple(fill, 14, filled)
+        setTextColor(when {
+            !enabled -> muted
+            filled -> Color.WHITE
+            else -> accent
+        })
+        setOnClickListener { action() }
+    }
+
+    private fun statusPanel(): LinearLayout {
+        val accent = if (connected) teal else amber
+        val title = if (connected) "Perangkat terhubung" else "Status perangkat"
+        val detail = status + if (connected) "  •  FW ${device.optString("version", "—")}" else ""
+        return panel(title, detail, accent).apply { background = bg(tint(accent), radius = 18) }
+    }
+
+    private fun go(next: String) {
+        if (next != "home" && (!connected || !link.isAlive())) return
+        if (next == "live" && page != "live") findViewById<ScrollView>(R.id.sensor_scroll).scrollTo(0, 0)
+        page = next
+        findViewById<ScrollView>(R.id.scroll).scrollTo(0, 0)
+        render()
+    }
     private fun render() {
         if(destroyed) return
-        content.removeAllViews(); liveText=null; telemetry=null; sensorValues.clear(); progressText=null; progressBar=null; fwText=null
-        findViewById<View>(R.id.header).visibility = if(page=="home") View.GONE else View.VISIBLE
-        findViewById<TextView>(R.id.title).text = when(page){"diag"->"DIAGNOSTIC";"vehicle"->"$brand DIAGNOSTIC";"live"->"Live Diagnostic";"dtc"->"ECU Diagnostic";"about"->"ABOUT ECUPRO";"update"->"UPDATE FIRMWARE";"pins"->"PIN ECU";"hondaPins"->"HONDA PIN ECM";"yamahaPins"->"YAMAHA PIN ECU";else->"ECUPRO"}
-        findViewById<TextView>(R.id.subtitle).text = if(page.contains("pins",true)) "REFERENSI KONEKTOR" else "SMART DIAGNOSTIC TOOL"
+        content.removeAllViews(); liveText=null; liveGear=null; telemetry=null; sensorValues.clear(); progressText=null; progressBar=null; fwText=null
+        val diagnosticLive = page == "live"
+        findViewById<View>(R.id.scroll).visibility = if (diagnosticLive) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.live_content).visibility = if (diagnosticLive) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.header).visibility = if (page == "home" || diagnosticLive) View.GONE else View.VISIBLE
+        if (!diagnosticLive) {
+            findViewById<LinearLayout>(R.id.live_controls).removeAllViews()
+            findViewById<LinearLayout>(R.id.sensor_content).removeAllViews()
+        }
+        findViewById<TextView>(R.id.title).text = when(page){"diag"->"DIAGNOSTIC";"vehicle"->"$brand DIAGNOSTIC";"mapCatalog"->"PILIH FILE MAP";"live"->"Live Diagnostic";"about"->"ABOUT ECUPRO";"update"->"UPDATE FIRMWARE";"pins"->"PIN ECU";"hondaPins"->"HONDA PIN ECM";"yamahaPins"->"YAMAHA PIN ECU";else->"ECUPRO"}
+        findViewById<TextView>(R.id.subtitle).visibility = if (page.contains("pins", true)) View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.subtitle).text = "REFERENSI KONEKTOR"
         when(page) {
             "home" -> home()
             "diag" -> diagnosticBrands()
             "vehicle" -> diagnosticOverview()
+            "mapCatalog" -> mapCatalogPage()
             "live" -> livePage()
-            "dtc" -> dtcPage()
             "about" -> { add(content,statusPanel()); add(content,panel("APP INFO","ECUPRO v${BuildConfig.VERSION_NAME}\nAntarmuka: ${device.optString("connection", "ESP32-C3 BLE")}\nKoneksi otomatis\nDiagnostic, Update, About, PIN ECU")); add(content,panel("FIRMWARE INFO","Firmware: ${device.optString("version","—")}\nStatus: ${if(connected) "Terhubung" else "Offline"}")); add(content,panel("ECU LAST INFO","Model: ${ecu.optString("model","—")}\nPart: ${ecu.optString("part","—")}\nECM ID: ${ecu.optString("rawId","—")}")) }
             "update" -> updatePage()
             "pins" -> { add(content,text("PILIH MEREK",12,muted,true)); for(b in listOf("honda","yamaha")) add(content,panel(b.uppercase(),"Referensi pin konektor\n${pins.getJSONArray(b).length()} tipe konektor tersedia\n\nLIHAT REFERENSI  ›",if(b=="honda") red else blue).apply { setOnClickListener { go(b+"Pins") } }) }
             "hondaPins","yamahaPins" -> pinPage(page=="hondaPins")
         }
+        if (dtcDialog?.isShowing == true) renderDtcDialog()
     }
     private fun diagnosticBrands() {
         add(content, statusPanel())
-        for ((name, accent) in listOf("HONDA" to red, "YAMAHA" to blue)) {
-            add(content, panel(name, "Diagnostik ECU ${name.lowercase().replaceFirstChar { it.uppercase() }}  ›", accent).apply {
-                setOnClickListener {
-                    brand = name
-                    resetDiagnostic()
-                    go("vehicle")
-                }
-            })
+        for ((name, accent) in listOf("Honda" to red, "Yamaha" to blue)) {
+            val card = panel(name, accent = accent)
+            card.background = bg(tint(accent), radius = 20)
+            add(card, button("Buka diagnostik $name", accent = accent) {
+                brand = name.uppercase()
+                resetDiagnostic()
+                go("vehicle")
+            }, 0)
+            add(content, card)
         }
     }
 
@@ -431,54 +636,126 @@ class MainActivity : Activity() {
             else -> "Tekan Info ECU untuk mengidentifikasi ECU."
         }
         add(content, statusPanel())
-        val infoCard = panel("Info ECU", details)
-        add(infoCard, button(if (ready) "Refresh ECU Info" else "Info ECU", honda && !busy && connected) { info() }, 0)
+        val accent = if (honda) red else blue
+        val infoCard = panel("Info ECU", details, accent)
+        infoCard.background = bg(tint(accent), radius = 20)
+        add(infoCard, button(if (ready) "Refresh ECU Info" else "Info ECU", honda && !busy && connected, accent) { info() }, 0)
+        if (ready && ecu.optString("rawId").isNotBlank()) {
+            add(infoCard, button("Lihat File Map", !busy && connected, filled = false) { go("mapCatalog") }, 0)
+        }
         add(content, infoCard)
         for ((title, detail, target) in listOf(
             Triple("Live Dashboard", "Gauge, grafik RPM dan nilai sensor", "live"),
             Triple("Diagnostic / DTC", "Baca dan hapus kode gangguan", "dtc")
         )) {
-            val card = panel(title, detail)
-            add(card, button("Buka", !busy && connected && (ready || !honda)) { go(target) }, 0)
+            val color = if (target == "live") teal else blue
+            val card = panel(title, detail, color)
+            add(card, button(if (target == "live") "Buka Live Dashboard" else "Buka DTC",
+                !busy && connected && (ready || !honda), color, filled = false) {
+                if (target == "dtc") showDtcDialog()
+                else {
+                    go("live")
+                    if (page == "live" && ready) startLive()
+                }
+            }, 0)
             add(content, card)
+        }
+    }
+
+    private fun mapCatalogPage() {
+        val id = ecu.optString("rawId")
+        val part = ecu.optString("part")
+        val model = ecu.optString("model")
+        val matches = mapCatalog.find(id, part)
+        add(content, panel("Info ECU", listOf(
+            "ECM ID  $id",
+            "Model  ${model.ifBlank { "—" }}",
+            "Part No.  ${part.ifBlank { "—" }}"
+        ).joinToString("\n")))
+        add(content, button("Lanjut ke Diagnostik", !busy && connected) { go("vehicle") })
+        add(content, text("Katalog file map • referensi", 13, violet, true))
+
+        add(content, panel("ORIGINAL",
+            if (matches.originals.isEmpty()) "Tidak ada nama file original yang cocok."
+            else matches.originals.flatMap { it.files }.joinToString("\n")))
+
+        add(content, text("FILE REMAP", 13, teal, true), 6)
+        if (matches.presets.isEmpty()) {
+            add(content, panel("Tidak ada file remap yang cocok"))
+        }
+        for (preset in matches.presets) {
+            val group = panel(preset.name)
+            for (filename in preset.files) add(group, text(filename, 14), 6)
+            add(content, group)
         }
     }
 
     private fun livePage() {
         val supported = brand == "HONDA" && ecu.optBoolean("success")
-        add(content, statusPanel())
-        val card = panel(if (chart) "Grafik RPM" else "Putaran mesin")
-        liveText = text("", 16, ink, true)
-        add(card, liveText!!)
-        val view = TelemetryView(this, teal)
+        val controls = findViewById<LinearLayout>(R.id.live_controls)
+        val sensorScroll = findViewById<ScrollView>(R.id.sensor_scroll)
+        val sensorContent = findViewById<LinearLayout>(R.id.sensor_content)
+        val scrollPosition = sensorScroll.scrollY
+        controls.removeAllViews()
+        sensorContent.removeAllViews()
+        val dashboard = vertical().apply {
+            background = gradient(0xff192451.toInt(), 0xff382876.toInt(), 24)
+            setPadding(dp(10), dp(8), dp(10), dp(10))
+        }
+        val title = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        title.addView(button("‹", accent = blue, filled = false) { onBackPressed() }.apply {
+            contentDescription = "Kembali"
+            textSize = 24f
+            includeFontPadding = false
+            setPadding(0, 0, 0, 0)
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        title.addView(text("Live Diagnostic", 18, Color.WHITE, true).apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        liveGear = text("GEAR —", 12, 0xffbcf3ff.toInt(), true).apply {
+            background = bg(0x28ffffff, radius = 12)
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+        }
+        title.addView(liveGear)
+        add(dashboard, title, 4)
+        liveText = text("", 13, 0xffdcf1ff.toInt(), true).apply { gravity = Gravity.CENTER }
+        add(dashboard, requireNotNull(liveText), 0)
+        val view = TelemetryView(this, 0xff66e1ea.toInt()).apply {
+            contentDescription = "Gauge RPM. Ketuk untuk mengubah tampilan grafik."
+            setOnClickListener { chart = !chart; updateTelemetry() }
+        }
         telemetry = view
-        card.addView(view, LinearLayout.LayoutParams(-1, dp(190)))
-        add(card, button(if (chart) "Tampilkan gauge" else "Tampilkan grafik") { chart = !chart; render() }, 0)
-        add(content, card)
+        val height = (resources.configuration.screenHeightDp * .33f).toInt().coerceIn(106, 244)
+        dashboard.addView(view, LinearLayout.LayoutParams(-1, dp(height)))
         val actions = LinearLayout(this)
         val enabled = connected && !busy && supported
-        actions.addView(button(if (streaming) "Stop" else "Start Live", enabled) {
+        actions.addView(button(if (streaming) "Stop Live" else "Start Live", enabled,
+            if (streaming) red else teal) {
             if (streaming) stopLive() else startLive()
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        actions.addView(button("DTC", enabled) {
-            if (streaming) stopLive("dtc") else go("dtc")
+        actions.addView(button("DTC", enabled, blue, filled = false) {
+            showDtcDialog()
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
-        add(content, actions)
-        if (!supported) add(content, text("Telemetri $brand belum tersedia.", color = muted))
+        add(dashboard, actions, 0)
+        add(controls, dashboard, 10)
+        if (!supported) add(controls, text("Telemetri $brand belum tersedia.", color = muted), 4)
 
-        for ((group, fields) in sensorGroups) {
-            val section = panel(group, accent = muted)
+        val groupColors = listOf(violet, blue, red, amber, teal, violet, blue)
+        for ((index, groupAndFields) in sensorGroups.withIndex()) {
+            val (group, fields) = groupAndFields
+            val accent = groupColors[index]
+            val section = panel(group, accent = accent)
             for (field in fields) {
                 val row = LinearLayout(this).apply {
                     gravity = Gravity.CENTER_VERTICAL
-                    background = bg(0xfff2f5f8.toInt(), radius = 10)
+                    background = bg(tint(accent), radius = 12)
                     setPadding(dp(10), dp(8), dp(10), dp(8))
                 }
                 val name = vertical()
                 add(name, text(field.label, 14, ink, true), 0)
                 if (field.description.isNotEmpty()) add(name, text(field.description, 12, muted), 0)
                 row.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
-                val value = text("—", 16, teal, true).apply {
+                val value = text("—", 16, accent, true).apply {
+                    typeface = Typeface.create("monospace", Typeface.BOLD)
                     gravity = Gravity.END
                     setPadding(dp(8), 0, 0, 0)
                 }
@@ -486,8 +763,9 @@ class MainActivity : Activity() {
                 sensorValues[field.key] = value
                 add(section, row, 5)
             }
-            add(content, section)
+            add(sensorContent, section)
         }
+        sensorScroll.post { if (page == "live") sensorScroll.scrollTo(0, scrollPosition) }
         updateTelemetry()
     }
 
@@ -508,7 +786,7 @@ class MainActivity : Activity() {
             SensorField("MODE", "mode", "Mode ECU"),
             SensorField("VSS", "vss", "Kecepatan", "km/h"),
             SensorField("BAT", "bat", "Tegangan Baterai", "V", 2),
-            SensorField("GEAR", "gear", "Posisi Gigi")
+            SensorField("GEAR", "gearPos", "Posisi Gigi")
         ),
         "TPS" to listOf(
             SensorField("TPS °", "tps_deg", "Throttle Position Sudut", "°", 1),
@@ -528,38 +806,73 @@ class MainActivity : Activity() {
         ),
         "O2 / FUEL" to listOf(
             SensorField("O2 V", "o2_v", "Tegangan Sensor O2", "V", 4),
-            SensorField("O2 RES", "o2", "O2 Response", decimals = 4),
+            SensorField("O2 RES", "o2_raw", "O2 Response", decimals = 4),
             SensorField("AFR", "afr", "Rasio Udara-BBM", ":1", 2),
             SensorField("STF", "stf", "Koreksi BBM", decimals = 4)
         ),
         "SWITCH" to listOf(
             SensorField("Starter", "starter", isSwitch = true),
-            SensorField("Side Stand", "side_stand", isSwitch = true),
-            SensorField("Bank Angle", "bank_angle", isSwitch = true),
+            SensorField("Side Stand", "sideStand", isSwitch = true),
+            SensorField("Bank Angle", "bankAngle", isSwitch = true),
             SensorField("Fuel Pump", "fuelPump", isSwitch = true),
             SensorField("Fan", "fan", isSwitch = true)
         )
     )
     private val sensorValues = mutableMapOf<String, TextView>()
 
+    private val legacySensorKeys = mapOf(
+        "ign_deg" to "ign", "inj_ms" to "inj", "tps_deg" to "tps",
+        "tps_v" to "tpsVoltage", "ect_c" to "ect", "iat_c" to "iat",
+        "map_kpa" to "map", "bat" to "batt", "o2_raw" to "o2",
+        "gearPos" to "gear", "sideStand" to "side_stand", "bankAngle" to "bank_angle"
+    )
+
+    private fun sensorNumber(frame: JSONObject, key: String): Double {
+        val canonical = frame.optDouble(key)
+        if (frame.has(key)) return canonical
+        val legacy = legacySensorKeys[key] ?: return canonical
+        val value = frame.optDouble(legacy)
+        return if (key == "inj_ms") value / 1000 else value
+    }
+
+    private fun sensorState(frame: JSONObject, key: String): String? {
+        val value = if (frame.has(key)) frame.opt(key) else legacySensorKeys[key]?.let { frame.opt(it) }
+        return when (value) {
+            is String -> value.trim().takeUnless { it.isEmpty() || it == "-" || it == "—" }
+            is Boolean -> if (value) "ON" else "OFF"
+            is Number -> if (key == "gearPos") value.toString() else when (value.toDouble()) {
+                1.0 -> "ON"
+                0.0 -> "OFF"
+                else -> null
+            }
+            else -> null
+        }
+    }
+
+    private fun hasSensorData(frame: JSONObject): Boolean =
+        sensorGroups.any { (_, fields) ->
+            fields.any { field ->
+                if (field.isSwitch || field.key == "gearPos") sensorState(frame, field.key) != null
+                else sensorNumber(frame, field.key).isFinite()
+            }
+        }
+
     private fun updateTelemetry() {
         liveText?.text = when {
+            liveIssue != null -> if (live.length() == 0) liveIssue else "Data terakhir • $liveIssue"
             !streaming -> "Standby"
             live.length() == 0 -> "Menunggu data sensor ECU"
             else -> "Live"
         }
+        liveGear?.text = "GEAR ${sensorState(live, "gearPos") ?: "—"}"
         val rpm = live.optDouble("rpm").toFloat().takeIf { it.isFinite() }
         telemetry?.update(chart, rpm, rpmHistory.toList())
         for ((_, fields) in sensorGroups) {
             for (field in fields) {
-                val value = if (field.isSwitch) {
-                    when (live.opt(field.key)) {
-                        true, 1 -> "ON"
-                        false, 0 -> "OFF"
-                        else -> "—"
-                    }
+                val value = if (field.isSwitch || field.key == "gearPos") {
+                    sensorState(live, field.key) ?: "—"
                 } else {
-                    val number = live.optDouble(field.key)
+                    val number = sensorNumber(live, field.key)
                     if (number.isFinite()) {
                         val digits = String.format(java.util.Locale.getDefault(), "%.${field.decimals}f", number)
                         if (field.unit.isEmpty()) digits else "$digits ${field.unit}"
@@ -570,54 +883,259 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun dtcPage() {
+    private fun showDtcDialog() {
+        if (!connected || busy || !link.isAlive() || dtcDialog != null) return
+        if (page != "live") go("live")
+        if (page != "live") return
+        resumeLiveAfterDtc = streaming
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val surface = vertical().apply {
+            background = bg(Color.WHITE, border, 24)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+        dtcDialogContent = surface
+        dtcDialog = dialog
+        dialog.setContentView(surface)
+        dialog.setCanceledOnTouchOutside(false)
+        dialog.setOnDismissListener {
+            if (dtcDialog !== dialog) return@setOnDismissListener
+            dtcDialog = null
+            dtcDialogContent = null
+            val resume = resumeLiveAfterDtc
+            resumeLiveAfterDtc = false
+            if (resume && !streaming && connected && page == "live" && link.isAlive()) {
+                startLive(keepHistory = true)
+            }
+        }
+        renderDtcDialog()
+        dialog.show()
+        val height = (resources.configuration.screenHeightDp * .80f).toInt().coerceAtMost(680)
+        configureDtcWindow(dialog, widthMargin = 24, height = dp(height))
+    }
+
+    private fun configureDtcWindow(dialog: Dialog, widthMargin: Int, height: Int) {
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(.52f)
+            val width = (resources.configuration.screenWidthDp - widthMargin).coerceAtMost(500)
+            setLayout(dp(width), height)
+        }
+    }
+
+    private fun dismissDtc() {
+        resumeLiveAfterDtc = false
+        dtcConfirmation?.dismiss()
+        dtcDialog?.dismiss()
+        dtcDialogContent = null
+        dtcDialog = null
+    }
+
+    private fun renderDtcDialog() {
+        val surface = dtcDialogContent ?: return
         val supported = brand == "HONDA" && ecu.optBoolean("success")
-        val enabled = connected && !busy && supported
-        add(content, statusPanel())
-        val controls = panel("Trouble Code Management")
-        add(controls, button("Read DTC", enabled) { runDtc("diag_read_dtc", "Memindai kode DTC…") })
+        val task = dtcAction
+        val canClose = !busy && task == null
+        val enabled = connected && canClose && supported
+        dtcDialog?.setCancelable(canClose)
+        surface.removeAllViews()
+
+        val heading = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val icon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_diag)
+            setColorFilter(violet)
+            background = bg(tint(violet), radius = 12)
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        heading.addView(icon, LinearLayout.LayoutParams(dp(42), dp(42)))
+        val title = vertical()
+        add(title, text("ECU DIAGNOSTIC", 16, ink, true).apply { letterSpacing = .05f }, 0)
+        add(title, text("Trouble Code Management", 12, muted), 0)
+        heading.addView(title, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
+        heading.addView(button("×", canClose, violet, filled = false) { dtcDialog?.dismiss() }.apply {
+            contentDescription = "Tutup DTC"
+            textSize = 22f
+            setPadding(0, 0, 0, 0)
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        add(surface, heading, 10)
+
         val clearSupported = device.optBoolean("diagClearDtc")
         val resetSupported = device.optBoolean("diagResetEcm")
-        add(controls, button("Clear DTC", enabled && clearSupported) { confirmDtc(false) })
-        add(controls, button("Reset ECM", enabled && resetSupported) { confirmDtc(true) }, 0)
-        if (supported && (!clearSupported || !resetSupported)) {
-            add(controls, text("Clear DTC dan Reset ECM memerlukan dukungan firmware.", 13, muted), 0)
+        val row = LinearLayout(this).apply { isBaselineAligned = false }
+        val tasks = listOf(
+            dtcControl(DtcOperation.READ, task, enabled, blue) { runDtc(DtcOperation.READ) },
+            dtcControl(DtcOperation.CLEAR, task, enabled && clearSupported, red) { runDtc(DtcOperation.CLEAR) },
+            dtcControl(DtcOperation.RESET, task, enabled && resetSupported, amber) { confirmResetEcm() }
+        )
+        for ((index, control) in tasks.withIndex()) {
+            row.addView(control, LinearLayout.LayoutParams(0, -1, 1f).apply {
+                if (index > 0) marginStart = dp(6)
+            })
         }
-        add(content, controls)
-        val message = when {
+        add(surface, row)
+        if (supported && (!clearSupported || !resetSupported)) {
+            add(surface, text("Clear DTC dan Reset ECM memerlukan dukungan firmware.", 12, muted), 8)
+        }
+
+        val accent = when {
+            task == DtcOperation.CLEAR -> red
+            task == DtcOperation.RESET -> amber
+            task != null -> violet
+            dtcs.isNotEmpty() -> red
+            else -> teal
+        }
+        val summary = when {
             !supported -> "Fungsi DTC $brand belum tersedia."
-            dtcAction != null -> dtcAction.orEmpty()
+            task != null -> "ECU BUSY"
             else -> dtcStatus
         }
-        val results = panel("Hasil pemindaian", message)
-        if (dtcAction != null) add(results, ProgressBar(this))
-        for (item in dtcs) {
-            add(results, text("${item.optString("code", "DTC")}  ${item.optString("desc")}", 15, ink, true))
+        add(surface, text(summary, 13, accent, true).apply {
+            background = bg(tint(accent), radius = 12)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        })
+
+        val body = vertical().apply {
+            background = bg(0xfff2f5fd.toInt(), border, 16)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
         }
-        add(content, results)
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(body)
+        }
+        surface.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        if (task != null || dtcs.isEmpty()) {
+            body.gravity = Gravity.CENTER
+            if (task != null) {
+                body.addView(DtcGearView(this, accent, rotating = true), LinearLayout.LayoutParams(dp(76), dp(76)).apply {
+                    bottomMargin = dp(10)
+                })
+                add(body, text(task.progressLabel, 15, accent, true).apply {
+                    gravity = Gravity.CENTER
+                    letterSpacing = .07f
+                    contentDescription = task.working
+                }, 0)
+            } else if (supported) {
+                body.addView(DtcGearView(this, blue, rotating = false),
+                    LinearLayout.LayoutParams(dp(57), dp(57)).apply { bottomMargin = dp(10) })
+                add(body, text("TEKAN READ DTC", 14, blue, true).apply { gravity = Gravity.CENTER }, 3)
+                add(body, text("untuk memindai kode gangguan ECU", 13, muted).apply { gravity = Gravity.CENTER }, 0)
+            }
+            return
+        }
+
+        for (item in dtcs) {
+            val result = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                background = bg(tint(red), radius = 12)
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+            }
+            result.addView(text(item.optString("code", "DTC"), 14, red, true).apply {
+                background = bg(Color.WHITE, radius = 9)
+                setPadding(dp(8), dp(5), dp(8), dp(5))
+            })
+            result.addView(text(item.optString("desc"), 14, ink), LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginStart = dp(10)
+            })
+            add(body, result, 6)
+        }
+    }
+
+    private fun dtcControl(
+        operation: DtcOperation, active: DtcOperation?, enabled: Boolean, accent: Int, action: () -> Unit
+    ): Button {
+        val label = if (active == operation) operation.busyLabel else operation.label
+        return button(label, enabled, accent, filled = false, action = action).apply {
+            val caption = operation.caption
+            text = SpannableString("$caption\n$label").apply {
+                setSpan(ForegroundColorSpan(if (enabled) accent else muted), 0, caption.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(RelativeSizeSpan(.80f), 0, caption.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            textSize = 12f
+            setPadding(dp(3), dp(8), dp(3), dp(8))
+            minimumHeight = dp(54)
+            contentDescription = label
+        }
     }
 
     private fun updatePage() { add(content,statusPanel()); add(content,panel("INFORMASI INTERFACE","Antarmuka: NX\nVersi: ${device.optString("version","—")}\nKapasitas: ${device.optInt("updateMaxSize")/1024} KiB")); val file=panel("FILE FIRMWARE",if(fwName.isBlank()) "Belum ada file dipilih" else "$fwName\n${fwBytes?.size ?: 0} byte"); add(file,button("PILIH FILE BIN",!busy&&pending==null){pickFirmware()}); add(file,button("UPDATE FIRMWARE",connected&&!busy&&pending==null&&fwBytes!=null&&device.optBoolean("localUpdate")){confirmUpdate()},0); add(content,file); val p=panel("PROGRESS"); progressText=text("",24,blue,true); progressBar=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{max=100}; fwText=text(fwMessage); add(p,progressText!!); add(p,progressBar!!); add(p,fwText!!,0); updateProgress(); add(content,p); add(content,text("Gunakan application firmware.bin untuk antarmuka NX. Jangan gunakan BIN ECU, bootloader, atau image gabungan. Jaga suplai daya.",12,muted)); if(pending!=null&&!updating) add(content,text("Status aktivasi belum pasti. Verifikasi melalui USB apabila slot baru tidak terkonfirmasi.",12,red,true)) }
-    private data class Feature(val title:String,val desc:String,val color:Int,val fill:Int,val icon:Int,val target:String?)
+    private data class Feature(
+        val title: String, val description: String, val color: Int, val endColor: Int,
+        val icon: Int, val target: String?
+    )
+
     private fun home() {
-        val word=text("ECUPRO",30,ink,true); word.text=android.text.SpannableString("ECUPRO").apply { setSpan(android.text.style.ForegroundColorSpan(red),0,3,0) }; add(content,word,2); add(content,text("SMART DIAGNOSTIC TOOL",11,muted,true).apply{letterSpacing=.12f},18); add(content,statusPanel(),8); add(content,button(if (classicAddress == null) "Perangkat • ESP32-C3 BLE" else "Perangkat • FLASHPRO SPP", !busy) { chooseInterface() },18); add(content,text("TOOLS",14,teal,true),2); add(content,text("Pilih fungsi yang ingin digunakan",13,muted),12)
-        val f=listOf(Feature("DIAGNOSTIC","Baca DTC dan monitor sensor",0xffcf505f.toInt(),0xfffff1f3.toInt(),R.drawable.ic_diag,"diag"),Feature("REMAP ECU","Edit map dan limiter",0xff7865da.toInt(),0xfff4f0ff.toInt(),R.drawable.ic_map,null),Feature("UPDATE","Pembaruan firmware",blue,0xfff0f5ff.toInt(),R.drawable.ic_update,"update"),Feature("ABOUT","Informasi perangkat",0xffbd802c.toInt(),0xfffff7eb.toInt(),R.drawable.ic_info,"about"),Feature("PIN ECU","Referensi pin konektor",0xff31975d.toInt(),0xffedfbf2.toInt(),R.drawable.ic_pin,"pins"),Feature("IMMO ID","Immobilizer dan smartkey",teal,0xffecfbfa.toInt(),R.drawable.ic_key,null))
-        val cols=if(resources.configuration.screenWidthDp>=340 && resources.configuration.fontScale<=1.25f) 2 else 1
-        for(group in f.chunked(cols)) { val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;setBaselineAligned(false)}; for((index,item) in group.withIndex()) { val card=layoutInflater.inflate(R.layout.feature_card,row,false); card.background=bg(item.fill,item.color and 0x66ffffff); card.findViewById<TextView>(R.id.card_title).text=item.title; card.findViewById<TextView>(R.id.card_desc).text=item.desc; card.findViewById<ImageView>(R.id.card_icon).apply{setImageResource(item.icon);setColorFilter(item.color)}; card.findViewById<TextView>(R.id.card_footer).apply{text=if(!connected) "Terkunci" else if(item.target==null) "Segera hadir" else if(item.target=="update" && classicAddress!=null) "Khusus BLE" else "›";setTextColor(item.color)}; card.isEnabled = connected && item.target != null && (item.target != "update" || classicAddress == null); card.alpha = if (connected) 1f else .6f; if (card.isEnabled) item.target?.let { dest -> card.setOnClickListener { go(dest) } }; row.addView(card,LinearLayout.LayoutParams(0,-1,1f).apply{if(index>0)marginStart=dp(10)}) }; add(content,row) }
+        val hero = vertical().apply {
+            background = gradient(0xff1a245b.toInt(), 0xff513bbb.toInt(), 26)
+            setPadding(dp(18), dp(17), dp(18), dp(17))
+        }
+        add(hero, text("ECUPRO", 32, Color.WHITE, true).apply { letterSpacing = .04f }, 5)
+        add(hero, text("Diagnostik ECU", 14, 0xffe3e7ff.toInt()), 12)
+        val readyColor = if (connected) 0xffa4f0db.toInt() else 0xffffdfab.toInt()
+        add(hero, text(if (connected) "●  Terhubung" else "●  Menunggu koneksi", 13, readyColor, true), 4)
+        add(hero, text(status, 13, 0xffe3e7ff.toInt()), 10)
+        val connection = if (classicAddress == null) "ESP32-C3 BLE" else "FLASHPRO SPP"
+        add(hero, button("Pilih perangkat  •  $connection", !updating && (!busy || connecting),
+            accent = blue, filled = false) { chooseInterface() }, 0)
+        add(content, hero, 16)
+
+        add(content, text("Menu ECUPro", 18, ink, true), 10)
+        val features = listOf(
+            Feature("Diagnostic", "Live sensor dan DTC", 0xff9f275b.toInt(), 0xffb63458.toInt(), R.drawable.ic_diag, "diag"),
+            Feature("Remap ECU", "Editor map dan limiter", 0xff48349e.toInt(), 0xff6349bc.toInt(), R.drawable.ic_map, null),
+            Feature("Update", "Firmware antarmuka", 0xff194b9d.toInt(), 0xff2858b4.toInt(), R.drawable.ic_update, "update"),
+            Feature("About", "Informasi perangkat", 0xff854514.toInt(), 0xff9a4b23.toInt(), R.drawable.ic_info, "about"),
+            Feature("Pin ECU", "Referensi konektor", 0xff09684b.toInt(), 0xff0d725a.toInt(), R.drawable.ic_pin, "pins"),
+            Feature("IMMO ID", "Immobilizer dan smartkey", 0xff086278.toInt(), 0xff086e83.toInt(), R.drawable.ic_key, null)
+        )
+        val columns = if (resources.configuration.screenWidthDp >= 340 &&
+            resources.configuration.fontScale <= 1.25f) 2 else 1
+        for (group in features.chunked(columns)) {
+            val row = LinearLayout(this).apply { setBaselineAligned(false) }
+            for ((index, feature) in group.withIndex()) {
+                val enabled = connected && feature.target != null &&
+                    (feature.target != "update" || classicAddress == null)
+                val card = layoutInflater.inflate(R.layout.feature_card, row, false)
+                val fill = gradient(feature.color, feature.endColor)
+                card.background = if (enabled) ripple(fill, 22, true) else fill
+                card.findViewById<TextView>(R.id.card_title).text = feature.title
+                card.findViewById<TextView>(R.id.card_desc).text = feature.description
+                card.findViewById<ImageView>(R.id.card_icon).apply {
+                    setImageResource(feature.icon)
+                    setColorFilter(Color.WHITE)
+                    background = bg(0x33ffffff, radius = 12)
+                }
+                card.findViewById<TextView>(R.id.card_footer).text = when {
+                    !connected -> "Terkunci"
+                    feature.target == null -> "Segera hadir"
+                    !enabled -> "Khusus BLE"
+                    else -> "Buka ›"
+                }
+                card.isEnabled = enabled
+                if (enabled) feature.target?.let { target -> card.setOnClickListener { go(target) } }
+                row.addView(card, LinearLayout.LayoutParams(0, -1, 1f).apply {
+                    if (index > 0) marginStart = dp(10)
+                })
+            }
+            add(content, row)
+        }
     }
     private val pinColors=linkedMapOf("12V" to 0xffe33439.toInt(),"12V B+" to 0xffe33439.toInt(),"12V IGP" to 0xffff646d.toInt(),"GND" to 0xff191c20.toInt(),"K-Line" to 0xffffd000.toInt(),"CAN-H" to 0xff1678df.toInt(),"CAN-L" to 0xff9ea4a9.toInt(),"IMMO" to 0xff159a61.toInt())
     private fun pinPage(honda:Boolean) { val accent=if(honda)red else blue; add(content,panel("KETERANGAN PIN", "Cocokkan kode ECU, orientasi konektor dan pin dengan manual servis sebelum memberi tegangan 12V. Referensi belum diverifikasi.")); val profiles=pins.getJSONArray(if(honda)"honda" else "yamaha"); for(i in 0 until profiles.length()){ val p=profiles.getJSONObject(i); val card=panel(p.getString("title"),accent=accent); val scroll=HorizontalScrollView(this).apply{isFillViewport=true}; scroll.addView(PinGrid(this,p,pinColors)); add(card,scroll); val roles=p.getJSONObject("pins"); for((role,color) in pinColors){val a=roles.optJSONArray(role)?:continue; val values=(0 until a.length()).joinToString(", "){if(p.optBoolean("alpha")) "A${a.getInt(it)}" else "Pin ${a.getInt(it)}"}; val line=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}; line.addView(View(this).apply{background=bg(color, radius=3)},LinearLayout.LayoutParams(dp(10),dp(10)).apply{marginEnd=dp(8)}); line.addView(text("$role: $values",13,ink,true),LinearLayout.LayoutParams(0,-2,1f)); add(card,line,5)}; val models=p.getJSONArray("models"); add(card,text((0 until models.length()).joinToString("  •  "){models.getString(it)},12,muted),0); add(content,card) } }
     @Deprecated("Native Activity back navigation")
     override fun onBackPressed() {
-        if (updating || (busy && page in setOf("vehicle", "live", "dtc"))) return
+        if (updating || (busy && page in setOf("vehicle", "live"))) return
         when (page) {
             "home" -> super.onBackPressed()
             "vehicle" -> go("diag")
             "live" -> if (streaming) stopLive("vehicle") else go("vehicle")
-            "dtc" -> go("vehicle")
+            "mapCatalog" -> go("vehicle")
             "hondaPins", "yamahaPins" -> go("pins")
             else -> go("home")
         }
     }
-    override fun onDestroy(){destroyed=true;handler.removeCallbacksAndMessages(null);link.close();worker.shutdownNow();super.onDestroy()}
+    override fun onDestroy(){destroyed=true;dismissDtc();handler.removeCallbacksAndMessages(null);link.close();worker.shutdownNow();super.onDestroy()}
 }

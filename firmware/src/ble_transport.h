@@ -75,5 +75,5 @@ class BleTransport {
       if(pos && hasClient() && epoch==fpBtEpoch.load()){const uint8_t lf=10;tx->notify(&lf,1,h);}
       break;}pos+=n;delay(10);
   }return pos;}
-  void println(const String& s){String line="\n"+s+"\n";write(reinterpret_cast<const uint8_t*>(line.c_str()),line.length());}
+  size_t println(const String& s){String line="\n"+s+"\n";return write(reinterpret_cast<const uint8_t*>(line.c_str()),line.length());}
 };

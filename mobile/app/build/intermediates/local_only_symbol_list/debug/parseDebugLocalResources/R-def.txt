@@ -16,7 +16,11 @@ id card_icon
 id card_title
 id content
 id header
+id live_content
+id live_controls
 id scroll
+id sensor_content
+id sensor_scroll
 id subtitle
 id title
 layout activity_main
