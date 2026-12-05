@@ -1,0 +1,67 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="com.ecupro.nativeapp"
+4    android:versionCode="2"
+5    android:versionName="1.0.1" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="23"
+9        android:targetSdkVersion="34" />
+10
+11    <uses-feature
+11-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:2:5-90
+12        android:name="android.hardware.bluetooth_le"
+12-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:2:19-63
+13        android:required="true" />
+13-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:2:64-87
+14
+15    <uses-permission
+15-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:3:5-95
+16        android:name="android.permission.BLUETOOTH"
+16-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:3:22-65
+17        android:maxSdkVersion="30" />
+17-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:3:66-92
+18    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+18-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:4:5-76
+18-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:4:22-73
+19
+20    <application
+20-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:5:5-9:19
+21        android:allowBackup="false"
+21-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:5:148-175
+22        android:debuggable="true"
+23        android:extractNativeLibs="false"
+24        android:icon="@mipmap/ic_launcher"
+24-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:5:41-75
+25        android:label="ECUPRO"
+25-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:5:18-40
+26        android:roundIcon="@mipmap/ic_launcher"
+26-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:5:76-115
+27        android:supportsRtl="true"
+27-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:5:176-202
+28        android:theme="@style/AppTheme" >
+28-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:5:116-147
+29        <activity
+29-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:6:9-8:20
+30            android:name="com.ecupro.nativeapp.MainActivity"
+30-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:6:19-47
+31            android:configChanges="orientation|screenSize|keyboardHidden"
+31-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:6:109-170
+32            android:exported="true"
+32-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:6:48-71
+33            android:screenOrientation="portrait" >
+33-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:6:72-108
+34            <intent-filter>
+34-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:7:13-154
+35                <action android:name="android.intent.action.MAIN" />
+35-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:7:28-79
+35-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:7:36-77
+36
+37                <category android:name="android.intent.category.LAUNCHER" />
+37-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:7:79-138
+37-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:7:89-136
+38            </intent-filter>
+39        </activity>
+40    </application>
+41
+42</manifest>

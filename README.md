@@ -41,6 +41,8 @@ Nama GAP firmware adalah `Node`. Paket advertising berisi UUID layanan tanpa nam
 2. Buka **UPDATE**, pilih file BIN, lalu tekan **UPDATE FIRMWARE**. Saat dialog terbuka, tahan **BOOT** minimal dua detik, lepaskan, lalu tekan **MULAI** dalam 60 detik.
 3. Tunggu board restart dan aplikasi mengonfirmasi slot baru. Jika status aktivasi belum jelas, periksa board melalui USB sebelum mencoba lagi.
 
+Mulai versi 0.10.3, APK dan firmware dapat menyepakati konfirmasi per batch 64 KiB. Setiap batch terdiri dari blok 1.024 byte dan progres bertambah setelah board mengonfirmasi batch. Koneksi ke versi lama memakai konfirmasi per blok sesuai kemampuan firmware.
+
 Firmware memeriksa target chip, ukuran, urutan blok, CRC32, dan validitas image ESP-IDF sebelum mengaktifkan slot baru. CRC32 mengecek integritas data. Gunakan file dari sumber tepercaya karena fitur bench ini belum memverifikasi tanda tangan digital dan belum menyediakan rollback otomatis.
 
 ## Pengujian

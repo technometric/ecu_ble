@@ -21,7 +21,7 @@ SET_LOOP_TASK_STACK_SIZE(16384);
 // ==========================================
 // KONFIGURASI PIN, VERSI, CHIP ID & MODE BENCH
 // ==========================================
-#define FIRMWARE_VERSION        "0.0.10.1"
+#define FIRMWARE_VERSION        "0.0.10.3"
 static const char* BT_DEVICE_NAME = "Node";
 #define FALLBACK_CHIP_ID        "UNINITIALIZED"
 
@@ -2262,7 +2262,9 @@ static constexpr const char* FP_CHIP_NAME="ESP32";
 #endif
 static constexpr size_t FW_LEGACY_CHUNK_SIZE = 256;
 static constexpr size_t FW_FAST_CHUNK_SIZE = 1024;
+static constexpr size_t FW_FAST_BATCH_SIZE = 64 * 1024;
 static size_t fwChunkSize = FW_LEGACY_CHUNK_SIZE;
+static size_t fwBatchSize = FW_LEGACY_CHUNK_SIZE;
 static bool fwActive=false, fwArmed=false, fwPressed=false, fwButtonReady=false;
 static uint32_t fwArmAt=0, fwPressAt=0, fwLast=0, fwEpoch=0;
 static uint32_t fwSize=0, fwReceived=0, fwSeq=0, fwExpected=0, fwCrc=0xffffffffUL;
@@ -2307,6 +2309,7 @@ static void fwCommand(const String& cmd,JsonDocument& doc){
         const auto* slot=fwNextSlot();
         const uint32_t size=doc["size"]|0u;
         const size_t requestedChunkSize=doc["chunkSize"]|FW_LEGACY_CHUNK_SIZE;
+        const size_t requestedBatchSize=doc["batchSize"]|size_t(0);
         String target=doc["target_id"]|"";
         if(!slot||size<256||size>slot->size||!doc["crc32"].is<uint32_t>()||target!=deviceUniqueId){fwReply("fw_ready",false,"Slot, ukuran, CRC atau target tidak valid");return;}
         hondaLiveActive=false;hondaDiagSensorActive=false;ymhLiveActive=false;autoMapActive=false;obdStop();
@@ -2316,7 +2319,10 @@ static void fwCommand(const String& cmd,JsonDocument& doc){
         if(err!=ESP_OK){fwReply("fw_ready",false,String(esp_err_to_name(err)));return;}
         fwActive=true;fwPartition=slot;fwSize=size;fwReceived=0;fwSeq=0;fwExpected=doc["crc32"].as<uint32_t>();fwCrc=0xffffffffUL;fwLast=millis();
         fwChunkSize = requestedChunkSize == FW_FAST_CHUNK_SIZE ? FW_FAST_CHUNK_SIZE : FW_LEGACY_CHUNK_SIZE;
-        JsonDocument r;r["type"]="fw_ready";r["ok"]=true;r["chunkSize"]=fwChunkSize;r["slot"]=slot->label;sendJson(r);return;
+        fwBatchSize = fwChunkSize == FW_FAST_CHUNK_SIZE && requestedBatchSize == FW_FAST_BATCH_SIZE
+            ? FW_FAST_BATCH_SIZE : fwChunkSize;
+        JsonDocument r;r["type"]="fw_ready";r["ok"]=true;r["chunkSize"]=fwChunkSize;
+        r["batchSize"]=fwBatchSize;r["slot"]=slot->label;sendJson(r);return;
     }
     if(!fwActive||fwEpoch!=fpBtEpoch.load()){if(fwActive)fwAbort("Sesi interface berubah");else fwReply("fw_result",false,"Tidak ada transfer aktif");return;}
     fwLast=millis();
@@ -2332,6 +2338,7 @@ static void fwCommand(const String& cmd,JsonDocument& doc){
         const esp_err_t err=esp_ota_write(fwHandle,buf,n);
         if(err!=ESP_OK){fwAbort(String(esp_err_to_name(err)));return;}
         fwCrc=binCrc32Update(fwCrc,buf,n);fwReceived+=n;++fwSeq;
+        if(fwReceived != fwSize && fwReceived % fwBatchSize != 0) return;
         JsonDocument r;r["type"]="fw_ack";r["ok"]=true;r["seq"]=seq;r["received"]=fwReceived;sendJson(r);return;
     }
     if(cmd=="fw_end"){

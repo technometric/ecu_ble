@@ -1,0 +1,7 @@
+com.ecupro.nativeapp-pngs-0 /home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/build/generated/res/pngs/debug
+com.ecupro.nativeapp-resValues-1 /home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/build/generated/res/resValues/debug
+com.ecupro.nativeapp-packageDebugResources-2 /home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/build/intermediates/incremental/debug/packageDebugResources/merged.dir
+com.ecupro.nativeapp-packageDebugResources-3 /home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/build/intermediates/incremental/debug/packageDebugResources/stripped.dir
+com.ecupro.nativeapp-debug-4 /home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/build/intermediates/merged_res/debug/mergeDebugResources
+com.ecupro.nativeapp-debug-5 /home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/debug/res
+com.ecupro.nativeapp-main-6 /home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/res

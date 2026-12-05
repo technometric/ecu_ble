@@ -54,7 +54,8 @@ class BleTransport {
   };
  public:
   bool begin(const char* name){
-    queue=xQueueCreate(2048,1);if(!queue)return false;
+    // Buffer fragments that arrive while the firmware update writes to flash.
+    queue=xQueueCreate(8192,1);if(!queue)return false;
     NimBLEDevice::init(name);NimBLEDevice::setMTU(247);
     server=NimBLEDevice::createServer();server->setCallbacks(new ServerCB(*this));
     auto* service=server->createService("6e400001-b5a3-f393-e0a9-e50e24dcca9e");

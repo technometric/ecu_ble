@@ -12,9 +12,11 @@ import 'ble_link.dart';
 const ecuDebug = bool.fromEnvironment('ECU_DEBUG', defaultValue: kDebugMode);
 const hardcodedBleId = '02:71:9A:46:83:42';
 const appTitle = 'ECUPRO';
+const interfaceLabel = 'NX';
 const maxFirmwareSize = 0x1b0000;
 const legacyFirmwareChunkSize = 256;
 const fastFirmwareChunkSize = 1024;
+const fastFirmwareBatchSize = 64 * 1024;
 
 void main() {
   runApp(const EcuproApp());
@@ -207,6 +209,7 @@ class _EcuproShellState extends State<EcuproShell> {
     String cmd,
     String type, {
     Map<String, dynamic> fields = const {},
+    List<Map<String, dynamic>>? frames,
     Duration timeout = const Duration(seconds: 15),
   }) async {
     final response = Completer<Map<String, dynamic>>();
@@ -227,13 +230,38 @@ class _EcuproShellState extends State<EcuproShell> {
       }
     });
     try {
+      final transmission = frames == null
+          ? send(cmd, fields)
+          : () async {
+              try {
+                for (final frame in frames) {
+                  if (response.isCompleted) break;
+                  await send(cmd, frame);
+                }
+              } catch (error, stack) {
+                if (!response.isCompleted) response.completeError(error, stack);
+                rethrow;
+              }
+            }();
       final pair = await Future.wait<dynamic>([
         response.future,
-        send(cmd, fields),
-      ], eagerError: true);
+        transmission,
+      ], eagerError: frames == null);
       final m = pair[0] as Map<String, dynamic>;
       if (m['type'] != type || m['ok'] == false || m['success'] == false) {
-        throw StateError('${m['error'] ?? m['message'] ?? m['type']}');
+        final message = '${m['error'] ?? m['message'] ?? m['type']}';
+        if (m['type'] == 'transport_closed') {
+          throw StateError('Koneksi antarmuka terputus.');
+        }
+        if (cmd.startsWith('fw_')) {
+          if (message.startsWith('ESP_')) {
+            throw StateError('Antarmuka gagal memproses file firmware.');
+          }
+          if (message == 'Bukan application BIN untuk tipe chip ini') {
+            throw StateError('File firmware tidak cocok dengan antarmuka ini.');
+          }
+        }
+        throw StateError(message);
       }
       return m;
     } finally {
@@ -384,7 +412,7 @@ class _EcuproShellState extends State<EcuproShell> {
         fwBytes = null;
         fwFilename = '';
         fwProgress = 0;
-        fwMessage = 'File bukan application BIN ESP32 yang sesuai.';
+        fwMessage = 'File BIN ini bukan firmware antarmuka yang valid.';
       });
       return;
     }
@@ -392,7 +420,7 @@ class _EcuproShellState extends State<EcuproShell> {
       fwBytes = bytes;
       fwFilename = file.name;
       fwProgress = 0;
-      fwMessage = 'File dipilih. Pastikan tipe chip cocok.';
+      fwMessage = 'File dipilih. Pastikan firmware sesuai dengan antarmuka NX.';
     });
   }
 
@@ -407,7 +435,7 @@ class _EcuproShellState extends State<EcuproShell> {
     final chip = bytes[12] | (bytes[13] << 8);
     if (chip != device['chipCode'] ||
         bytes.length > (device['updateMaxSize'] as num? ?? 0)) {
-      setState(() => fwMessage = 'Tipe chip atau ukuran file tidak cocok.');
+      setState(() => fwMessage = 'File firmware atau ukurannya tidak cocok.');
       return;
     }
     final confirmed = await showDialog<bool>(
@@ -415,7 +443,7 @@ class _EcuproShellState extends State<EcuproShell> {
       builder: (c) => AlertDialog(
         title: const Text('Update firmware interface'),
         content: Text(
-          'File: $fwFilename\nTarget: ${device['chip']}\n\nLepaskan ECU, gunakan suplai stabil. Tahan tombol BOOT pada interface selama minimal 2 detik, lalu lepaskan. Jangan menekan RESET. Setelah itu tekan MULAI dalam 60 detik.',
+          'File: $fwFilename\nTarget: $interfaceLabel\n\nLepaskan ECU, gunakan suplai stabil. Tahan tombol BOOT pada interface selama minimal 2 detik, lalu lepaskan. Jangan menekan RESET. Setelah itu tekan MULAI dalam 60 detik.',
         ),
         actions: [
           TextButton(
@@ -431,7 +459,7 @@ class _EcuproShellState extends State<EcuproShell> {
     );
     if (confirmed != true || !mounted || !connected) return;
     final target = device['id'];
-    bool started = false, finishing = false;
+    bool started = false, finishing = false, fastConnection = false;
     setState(() {
       fwUpdating = true;
       fwRejected = false;
@@ -445,7 +473,7 @@ class _EcuproShellState extends State<EcuproShell> {
         throw StateError('Tahan tombol BOOT 2 detik lalu lepaskan.');
       if (check['chipCode'] != chip ||
           bytes.length > (check['maxSize'] as num? ?? 0))
-        throw StateError('Tipe chip atau kapasitas tidak cocok.');
+        throw StateError('File firmware atau ukurannya tidak cocok.');
       started = true;
       final ready = await ask(
         'fw_start',
@@ -455,6 +483,7 @@ class _EcuproShellState extends State<EcuproShell> {
           'crc32': crc32(bytes),
           'target_id': target,
           'chunkSize': fastFirmwareChunkSize,
+          'batchSize': fastFirmwareBatchSize,
         },
         timeout: const Duration(seconds: 45),
       );
@@ -466,23 +495,39 @@ class _EcuproShellState extends State<EcuproShell> {
         throw StateError('Respons slot atau ukuran blok tidak valid.');
       }
       final slot = ready['slot'] as String;
-      for (
-        var offset = 0, seq = 0;
-        offset < bytes.length;
-        offset += chunkSize, seq++
-      ) {
-        final nextOffset = offset + chunkSize;
-        final end = nextOffset < bytes.length ? nextOffset : bytes.length;
+      final batchSize = ready['batchSize'] ?? chunkSize;
+      if (batchSize is! int ||
+          (batchSize != chunkSize &&
+              (chunkSize != fastFirmwareChunkSize ||
+                  batchSize != fastFirmwareBatchSize))) {
+        throw StateError('Ukuran batch tidak valid.');
+      }
+      fastConnection = batchSize == fastFirmwareBatchSize;
+      if (fastConnection) await link.setTransferPriority(true);
+      var offset = 0;
+      var seq = 0;
+      while (offset < bytes.length) {
+        final batchLimit = offset + batchSize;
+        final end = batchLimit < bytes.length ? batchLimit : bytes.length;
+        final frames = <Map<String, dynamic>>[];
+        while (offset < end) {
+          final nextOffset = offset + chunkSize;
+          final blockEnd = nextOffset < end ? nextOffset : end;
+          frames.add({
+            'seq': seq++,
+            'data': base64Encode(bytes.sublist(offset, blockEnd)),
+          });
+          offset = blockEnd;
+        }
         final ack = await ask(
           'fw_chunk',
           'fw_ack',
-          fields: {
-            'seq': seq,
-            'data': base64Encode(bytes.sublist(offset, end)),
-          },
-          timeout: const Duration(seconds: 20),
+          frames: frames,
+          timeout: fastConnection
+              ? const Duration(minutes: 3)
+              : const Duration(seconds: 20),
         );
-        if (ack['seq'] != seq || ack['received'] != end)
+        if (ack['seq'] != seq - 1 || ack['received'] != end)
           throw StateError('ACK transfer tidak cocok.');
         if (!mounted) throw StateError('Halaman ditutup.');
         setState(() {
@@ -526,6 +571,7 @@ class _EcuproShellState extends State<EcuproShell> {
               : 'Update gagal: ${e is StateError ? e.message : 'Transfer gagal atau timeout.'}',
         );
     } finally {
+      if (fastConnection && connected) await link.setTransferPriority(false);
       if (mounted) {
         setState(() => fwUpdating = false);
         if (!connected) scheduleReconnect();
@@ -612,7 +658,6 @@ class _EcuproShellState extends State<EcuproShell> {
                 connected: connected,
                 supported: device['localUpdate'] == true,
                 version: '${device['version'] ?? '—'}',
-                chip: '${device['chip'] ?? '—'}',
                 maxSize: (device['updateMaxSize'] as num? ?? 0).toInt(),
                 filename: fwFilename,
                 size: fwBytes?.length ?? 0,
@@ -660,7 +705,6 @@ class FirmwareUpdatePage extends StatelessWidget {
     required this.connected,
     required this.supported,
     required this.version,
-    required this.chip,
     required this.maxSize,
     required this.filename,
     required this.size,
@@ -673,7 +717,7 @@ class FirmwareUpdatePage extends StatelessWidget {
     required this.onStart,
   });
   final bool connected, supported, updating, awaitingRestart, busy;
-  final String version, chip, filename, message;
+  final String version, filename, message;
   final int maxSize, size;
   final double progress;
   final VoidCallback onPick, onStart;
@@ -692,7 +736,7 @@ class FirmwareUpdatePage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Tipe chip: $chip'),
+                Text('Antarmuka: ${connected ? interfaceLabel : '—'}'),
                 Text('Versi: $version'),
                 Text('Kapasitas update: ${maxSize ~/ 1024} KiB'),
                 if (connected && !supported)
@@ -764,7 +808,7 @@ class FirmwareUpdatePage extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           const Text(
-            'Gunakan firmware.bin untuk tipe chip yang sesuai. Jangan gunakan file BIN ECU, bootloader atau merged flash. Jangan matikan suplai selama proses.',
+            'Gunakan file firmware.bin untuk antarmuka NX. File BIN ECU, bootloader, dan image gabungan tidak bisa dipakai. Jaga suplai daya selama update.',
             style: TextStyle(fontSize: 13, height: 1.4),
           ),
         ],
@@ -1503,6 +1547,7 @@ class AboutPage extends StatelessWidget {
             title: 'APP INFO',
             child: const Text(
               'Nama aplikasi: ECUPRO\n'
+              'Antarmuka: $interfaceLabel\n'
               'Koneksi: Otomatis\n'
               'Fitur aktif: Diagnostic, About, PIN ECU',
               style: TextStyle(

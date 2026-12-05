@@ -22,9 +22,9 @@ class BleLink {
         : <Permission>[];
     final granted = await permissions.request();
     if (granted.values.any((p) => !p.isGranted))
-      throw StateError('Izin Bluetooth diperlukan');
+      throw StateError('Izinkan akses Perangkat di Sekitar');
     if (await FlutterBluePlus.adapterState.first != BluetoothAdapterState.on)
-      throw StateError('Aktifkan Bluetooth');
+      throw StateError('Aktifkan koneksi nirkabel di HP');
   }
 
   Future<void> connect(
@@ -86,15 +86,27 @@ class BleLink {
     }
   }
 
+  Future<void> setTransferPriority(bool high) async {
+    try {
+      await device?.requestConnectionPriority(
+        connectionPriorityRequest: high
+            ? ConnectionPriority.high
+            : ConnectionPriority.balanced,
+      );
+    } catch (_) {
+      // Continue at the negotiated link speed if Android rejects the request.
+    }
+  }
+
   Future<void> send(String line) async {
     final c = writer;
     final d = device;
-    if (c == null || d == null) throw StateError('BLE offline');
+    if (c == null || d == null) throw StateError('Antarmuka belum terhubung');
     final bytes = utf8.encode(line);
     final max = d.mtuNow - 3;
-    if (max < 1) throw StateError('MTU invalid');
+    if (max < 1) throw StateError('Koneksi antarmuka belum siap');
     for (var i = 0; i < bytes.length; i += max) {
-      if (writer != c) throw StateError('BLE disconnected');
+      if (writer != c) throw StateError('Koneksi antarmuka terputus');
       await c.write(
         bytes.sublist(i, (i + max < bytes.length) ? i + max : bytes.length),
         withoutResponse: false,
