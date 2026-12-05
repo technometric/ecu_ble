@@ -8,16 +8,18 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
 
-/** RPM display for the diagnostic dashboard and its rolling 30-second chart. */
+/** RPM display for the diagnostic dashboard and its rolling chart. */
 class TelemetryView(context: Context, private val accent: Int) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val density = resources.displayMetrics.density
     private var chart = false
+    private var rpm: Float? = null
     private var samples = emptyList<Float?>()
     private val rpmLimit = 14000f
 
-    fun update(showChart: Boolean, history: List<Float?>) {
+    fun update(showChart: Boolean, currentRpm: Float?, history: List<Float?>) {
         chart = showChart
+        rpm = currentRpm
         samples = history
         invalidate()
     }
@@ -38,7 +40,7 @@ class TelemetryView(context: Context, private val accent: Int) : View(context) {
         paint.strokeWidth = 12 * density
         paint.color = Color.rgb(225, 231, 237)
         canvas.drawArc(arc, 150f, 240f, false, paint)
-        val rpm = samples.lastOrNull()
+        val rpm = this.rpm
         if (rpm != null) {
             paint.color = accent
             canvas.drawArc(arc, 150f, 240f * (rpm / rpmLimit).coerceIn(0f, 1f), false, paint)

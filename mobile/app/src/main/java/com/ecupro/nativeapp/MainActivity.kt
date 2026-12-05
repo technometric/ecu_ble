@@ -208,9 +208,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun stopLive(leave: Boolean = false) = operation {
+    private fun stopLive(destination: String? = null) = operation {
         stopDiagnosticStream()
-        if (leave) ui { if (connected) go("vehicle") }
+        if (destination != null) ui { if (connected) go(destination) }
     }
 
     private fun runDtc(command: String, working: String) {
@@ -346,7 +346,7 @@ class MainActivity : Activity() {
         if(destroyed) return
         content.removeAllViews(); liveText=null; telemetry=null; sensorValues.clear(); progressText=null; progressBar=null; fwText=null
         findViewById<View>(R.id.header).visibility = if(page=="home") View.GONE else View.VISIBLE
-        findViewById<TextView>(R.id.title).text = when(page){"diag"->"DIAGNOSTIC";"vehicle"->"$brand DIAGNOSTIC";"live"->"Live Dashboard";"dtc"->"ECU Diagnostic";"about"->"ABOUT ECUPRO";"update"->"UPDATE FIRMWARE";"pins"->"PIN ECU";"hondaPins"->"HONDA PIN ECM";"yamahaPins"->"YAMAHA PIN ECU";else->"ECUPRO"}
+        findViewById<TextView>(R.id.title).text = when(page){"diag"->"DIAGNOSTIC";"vehicle"->"$brand DIAGNOSTIC";"live"->"Live Diagnostic";"dtc"->"ECU Diagnostic";"about"->"ABOUT ECUPRO";"update"->"UPDATE FIRMWARE";"pins"->"PIN ECU";"hondaPins"->"HONDA PIN ECM";"yamahaPins"->"YAMAHA PIN ECU";else->"ECUPRO"}
         findViewById<TextView>(R.id.subtitle).text = if(page.contains("pins",true)) "REFERENSI KONEKTOR" else "SMART DIAGNOSTIC TOOL"
         when(page) {
             "home" -> home()
@@ -411,26 +411,90 @@ class MainActivity : Activity() {
         card.addView(view, LinearLayout.LayoutParams(-1, dp(190)))
         add(card, button(if (chart) "Tampilkan gauge" else "Tampilkan grafik") { chart = !chart; render() }, 0)
         add(content, card)
-        val sensors = panel("Sensor ECU")
-        for ((_, key, _) in sensorFields) {
-            val value = text("", 15, ink)
-            sensorValues[key] = value
-            add(sensors, value, 5)
-        }
-        add(content, sensors)
-        add(content, button(if (streaming) "Stop Live" else "Start Live", connected && !busy && supported) {
+        val actions = LinearLayout(this)
+        val enabled = connected && !busy && supported
+        actions.addView(button(if (streaming) "Stop" else "Start Live", enabled) {
             if (streaming) stopLive() else startLive()
-        })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        actions.addView(button("DTC", enabled) {
+            if (streaming) stopLive("dtc") else go("dtc")
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        add(content, actions)
         if (!supported) add(content, text("Telemetri $brand belum tersedia.", color = muted))
+
+        for ((group, fields) in sensorGroups) {
+            val section = panel(group, accent = muted)
+            for (field in fields) {
+                val row = LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = bg(0xfff2f5f8.toInt(), radius = 10)
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                }
+                val name = vertical()
+                add(name, text(field.label, 14, ink, true), 0)
+                if (field.description.isNotEmpty()) add(name, text(field.description, 12, muted), 0)
+                row.addView(name, LinearLayout.LayoutParams(0, -2, 1f))
+                val value = text("—", 16, teal, true).apply {
+                    gravity = Gravity.END
+                    setPadding(dp(8), 0, 0, 0)
+                }
+                row.addView(value)
+                sensorValues[field.key] = value
+                add(section, row, 5)
+            }
+            add(content, section)
+        }
         updateTelemetry()
     }
 
-    private data class SensorField(val label: String, val key: String, val unit: String)
-    private val sensorFields = listOf(
-        SensorField("TPS", "tps_deg", "°"), SensorField("ECT", "ect_c", "°C"),
-        SensorField("IAT", "iat_c", "°C"), SensorField("MAP", "map_kpa", "kPa"),
-        SensorField("Tegangan aki", "bat", "V"), SensorField("Pengapian", "ign_deg", "°"),
-        SensorField("Injeksi", "inj_ms", "ms")
+    private data class SensorField(
+        val label: String,
+        val key: String,
+        val description: String = "",
+        val unit: String = "",
+        val decimals: Int = 0,
+        val isSwitch: Boolean = false
+    )
+
+    private val sensorGroups = listOf(
+        "ENGINE" to listOf(
+            SensorField("RPM", "rpm", "Putaran Mesin", "rpm"),
+            SensorField("IGN", "ign_deg", "Maju Pengapian", "°", 1),
+            SensorField("INJ", "inj_ms", "Durasi Injeksi", "ms", 3),
+            SensorField("MODE", "mode", "Mode ECU"),
+            SensorField("VSS", "vss", "Kecepatan", "km/h"),
+            SensorField("BAT", "bat", "Tegangan Baterai", "V", 2),
+            SensorField("GEAR", "gear", "Posisi Gigi")
+        ),
+        "TPS" to listOf(
+            SensorField("TPS °", "tps_deg", "Throttle Position Sudut", "°", 1),
+            SensorField("TPS V", "tps_v", "Throttle Position Volt", "V", 4)
+        ),
+        "ECT" to listOf(
+            SensorField("ECT °C", "ect_c", "Suhu Coolant", "°C", 1),
+            SensorField("ECT V", "ect_v", "Tegangan Sensor", "V", 4)
+        ),
+        "IAT" to listOf(
+            SensorField("IAT °C", "iat_c", "Suhu Udara Masuk", "°C", 1),
+            SensorField("IAT V", "iat_v", "Tegangan Sensor IAT", "V", 4)
+        ),
+        "MAP" to listOf(
+            SensorField("MAP kPa", "map_kpa", "Tekanan Manifold", "kPa"),
+            SensorField("MAP V", "map_v", "Tegangan Sensor MAP", "V", 4)
+        ),
+        "O2 / FUEL" to listOf(
+            SensorField("O2 V", "o2_v", "Tegangan Sensor O2", "V", 4),
+            SensorField("O2 RES", "o2", "O2 Response", decimals = 4),
+            SensorField("AFR", "afr", "Rasio Udara-BBM", ":1", 2),
+            SensorField("STF", "stf", "Koreksi BBM", decimals = 4)
+        ),
+        "SWITCH" to listOf(
+            SensorField("Starter", "starter", isSwitch = true),
+            SensorField("Side Stand", "side_stand", isSwitch = true),
+            SensorField("Bank Angle", "bank_angle", isSwitch = true),
+            SensorField("Fuel Pump", "fuelPump", isSwitch = true),
+            SensorField("Fan", "fan", isSwitch = true)
+        )
     )
     private val sensorValues = mutableMapOf<String, TextView>()
 
@@ -438,14 +502,27 @@ class MainActivity : Activity() {
         liveText?.text = when {
             !streaming -> "Standby"
             live.length() == 0 -> "Menunggu data sensor ECU"
-            else -> "Live • ${live.optString("rpm", "—")} rpm"
+            else -> "Live"
         }
-        telemetry?.update(chart, rpmHistory.toList())
-        for ((label, key, unit) in sensorFields) {
-            val value = live.optDouble(key)
-            sensorValues[key]?.text = if (value.isFinite()) {
-                "$label   ${String.format(java.util.Locale.getDefault(), "%.2f", value)} $unit"
-            } else "$label   —"
+        val rpm = live.optDouble("rpm").toFloat().takeIf { it.isFinite() }
+        telemetry?.update(chart, rpm, rpmHistory.toList())
+        for ((_, fields) in sensorGroups) {
+            for (field in fields) {
+                val value = if (field.isSwitch) {
+                    when (live.opt(field.key)) {
+                        true, 1 -> "ON"
+                        false, 0 -> "OFF"
+                        else -> "—"
+                    }
+                } else {
+                    val number = live.optDouble(field.key)
+                    if (number.isFinite()) {
+                        val digits = String.format(java.util.Locale.getDefault(), "%.${field.decimals}f", number)
+                        if (field.unit.isEmpty()) digits else "$digits ${field.unit}"
+                    } else "—"
+                }
+                sensorValues[field.key]?.text = value
+            }
         }
     }
 
@@ -492,7 +569,7 @@ class MainActivity : Activity() {
         when (page) {
             "home" -> super.onBackPressed()
             "vehicle" -> go("diag")
-            "live" -> if (streaming) stopLive(leave = true) else go("vehicle")
+            "live" -> if (streaming) stopLive("vehicle") else go("vehicle")
             "dtc" -> go("vehicle")
             "hondaPins", "yamahaPins" -> go("pins")
             else -> go("home")
