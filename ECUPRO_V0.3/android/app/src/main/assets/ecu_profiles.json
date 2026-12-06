@@ -259,7 +259,7 @@
   },
   {
     "index": 44,
-    "ecmId": "0104AF0F0",
+    "ecmId": "0104AF0F11",
     "profile": "SUPRA X125 (K41K-NC1)",
     "ambiguous": false
   },
@@ -627,6 +627,72 @@
     "index": 105,
     "ecmId": "01058B0F01",
     "profile": "BEAT 110-30400-K1AL-N81-IN01",
+    "ambiguous": false
+  },
+  {
+    "index": 106,
+    "ecmId": "0102410F11",
+    "profile": "BEAT 110-30400-K81A-N11",
+    "ambiguous": false
+  },
+  {
+    "index": 107,
+    "ecmId": "01058D0F01",
+    "profile": "BEAT 110-30400-K1AL-NA1",
+    "ambiguous": false
+  },
+  {
+    "index": 108,
+    "ecmId": "0105B80F01",
+    "profile": "PCX 160 30400-K1ZV-NA1 IN 01",
+    "ambiguous": false
+  },
+  {
+    "index": 109,
+    "ecmId": "0105B70F01",
+    "profile": "PCX 160 30400-K1ZV-NC1 IN 01",
+    "ambiguous": false
+  },
+  {
+    "index": 110,
+    "ecmId": "0101200F01",
+    "profile": "VERZA 150 38770-K18-902",
+    "ambiguous": false
+  },
+  {
+    "index": 111,
+    "ecmId": "0101C90F01",
+    "profile": "SONIC 150 38770-K56-N01",
+    "ambiguous": false
+  },
+  {
+    "index": 112,
+    "ecmId": "0101CA0F01",
+    "profile": "SUPRA GTR 150 38770-K56-N11",
+    "ambiguous": false
+  },
+  {
+    "index": 113,
+    "ecmId": "0104960F01",
+    "profile": "REVO 110 38770-K58-N81",
+    "ambiguous": false
+  },
+  {
+    "index": 114,
+    "ecmId": "0105A80F01",
+    "profile": "SCOOPY 110 3004-K2F-ND1",
+    "ambiguous": false
+  },
+  {
+    "index": 115,
+    "ecmId": "0105A70F01",
+    "profile": "SCOOPY 110 3004-K2F-NC1",
+    "ambiguous": false
+  },
+  {
+    "index": 116,
+    "ecmId": "0105770F01",
+    "profile": "STYLO 160 30400-K3VA-N01",
     "ambiguous": false
   }
 ]

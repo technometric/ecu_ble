@@ -1,0 +1,7 @@
+.pio/build/esp32c3_usb/libb0a/NimBLE-Arduino/nimble/nimble/host/mesh/src/app_keys.c.o: \
+ .pio/libdeps/esp32c3_usb/NimBLE-Arduino/src/nimble/nimble/host/mesh/src/app_keys.c \
+ .pio/libdeps/esp32c3_usb/NimBLE-Arduino/src/nimble/porting/nimble/include/syscfg/syscfg.h \
+ .pio/libdeps/esp32c3_usb/NimBLE-Arduino/src/nimble/esp_port/port/include/esp_nimble_cfg.h \
+ .pio/libdeps/esp32c3_usb/NimBLE-Arduino/src/nimconfig.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/qio_qspi/include/sdkconfig.h \
+ .pio/libdeps/esp32c3_usb/NimBLE-Arduino/src/nimconfig_rename.h

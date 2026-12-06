@@ -1,7 +1,5 @@
 #include <Arduino.h>
-#include <BLEDevice.h>
-#include <BLEServer.h>
-#include <BLE2902.h>
+#include <NimBLEDevice.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <vector>
@@ -9,10 +7,31 @@
 #include <atomic>
 #include <cstring>
 
-// BENCH ONLY: pin assignments and 10400 baud are provisional, not extracted.
+// R05-C3: same protocol as R05; board-specific pins from PlatformIO.
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+#ifndef KLINE_RX
+#define KLINE_RX 4
+#endif
+#ifndef KLINE_TX
+#define KLINE_TX 5
+#endif
+#else
+#ifndef KLINE_RX
+#define KLINE_RX 16
+#endif
+#ifndef KLINE_TX
+#define KLINE_TX 17
+#endif
+#endif
+#ifndef KLINE_BAUD
+#define KLINE_BAUD 10400
+#endif
+static_assert(KLINE_RX != KLINE_TX, "K-line RX and TX must differ");
 // Use a proper non-inverting automotive K-line transceiver, never direct 12 V.
 HardwareSerial ecu(1);
-BLECharacteristic *notifyChar = nullptr;
+NimBLECharacteristic *notifyChar = nullptr;
+std::atomic<bool> linked{false}, stopOnUnsubscribe{false};
+std::atomic<uint16_t> connHandle{0xffff}, negotiatedMtu{23};
 QueueHandle_t commands;
 struct Command { char text[24]; };
 std::atomic<bool> connected{false};
@@ -37,9 +56,24 @@ unsigned long healthDue = 0;
 std::vector<uint8_t> supported;
 bool ecmIdentified = false;
 unsigned long idDue = 0;
+// ECUPRO uses one complete binary frame or ASCII status per notification.
+// Do not use FlashPro's JSON line framing or split binary packets.
+bool notifyPacket(const uint8_t* data, size_t len) {
+    if(!connected.load() || !linked.load()) return false;
+    const auto mtu=negotiatedMtu.load();
+    if(mtu<3 || len>size_t(mtu-3)) {
+        Serial.printf("[BLE TX MTU] len=%u mtu=%u\n", (unsigned)len, (unsigned)mtu);
+        return false;
+    }
+    const auto h=connHandle.load();
+    if(!notifyChar->notify(data,len,h)) {
+        Serial.println("[BLE TX FAIL]"); return false;
+    }
+    return true;
+}
 void status(const String& s) {
     Serial.println(s);
-    if(connected) { notifyChar->setValue(s.c_str()); notifyChar->notify(); delay(25); }
+    if(notifyPacket(reinterpret_cast<const uint8_t*>(s.c_str()),s.length())) delay(25);
 }
 // R05: wrap-safe comparisons on ESP32's 32-bit millis().
 uint32_t periodFor(uint8_t t) {
@@ -77,15 +111,41 @@ void enqueue(const char *s) {
     strncpy(c.text, s, sizeof(c.text)-1);
     xQueueSend(commands, &c, 0);
 }
-class RxCallbacks : public BLECharacteristicCallbacks {
-    void onWrite(BLECharacteristic *ch) override {
-        auto s = ch->getValue(); enqueue(s.c_str());
+class RxCallbacks : public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic *ch, NimBLEConnInfo& c) override {
+        if(!connected.load() || c.getConnHandle()!=connHandle.load()) return;
+        auto v=ch->getValue();
+        if(v.size()==0 || v.size()>=sizeof(Command::text)) return;
+        Command cmd{};
+        memcpy(cmd.text,v.data(),v.size());
+        Serial.printf("BLE WRITE: %s\n",cmd.text);
+        if(xQueueSend(commands,&cmd,0)!=pdTRUE) Serial.println("[BLE RX QUEUE FULL]");
     }
 };
-class ServerCallbacks : public BLEServerCallbacks {
-    void onConnect(BLEServer*) override { connected = true; }
-    void onDisconnect(BLEServer*) override {
-        connected = false; restartAdvertising = true; enqueue("HENTI");
+class TxCallbacks : public NimBLECharacteristicCallbacks {
+    void onSubscribe(NimBLECharacteristic*, NimBLEConnInfo& c, uint16_t value) override {
+        if(c.getConnHandle()!=connHandle.load()) return;
+        connected=(value&1)!=0;
+        Serial.printf("[BLE SUBSCRIBE] notify=%u\n", unsigned(connected.load()));
+        if(!connected.load()) stopOnUnsubscribe=true;
+    }
+};
+class ServerCallbacks : public NimBLEServerCallbacks {
+    void onConnect(NimBLEServer* server, NimBLEConnInfo& c) override {
+        if(linked.load()) { server->disconnect(c.getConnHandle()); return; }
+        xQueueReset(commands); connHandle=c.getConnHandle();
+        negotiatedMtu=c.getMTU(); connected=false; linked=true;
+        Serial.printf("[BLE CONNECT] handle=%u\n", unsigned(c.getConnHandle()));
+    }
+    void onMTUChange(uint16_t mtu, NimBLEConnInfo& c) override {
+        if(c.getConnHandle()!=connHandle.load()) return;
+        negotiatedMtu=mtu; Serial.printf("[BLE MTU] %u\n", unsigned(mtu));
+    }
+    void onDisconnect(NimBLEServer*, NimBLEConnInfo& c, int reason) override {
+        if(c.getConnHandle()!=connHandle.load()) return;
+        connected=false; linked=false; connHandle=0xffff; negotiatedMtu=23;
+        restartAdvertising=true;
+        Serial.printf("[BLE DISCONNECT] reason=%d\n", reason);
     }
 };
 void dump(const char *tag, const std::vector<uint8_t>& b) {
@@ -181,8 +241,8 @@ std::vector<uint8_t> idNotification(const std::vector<uint8_t>& r) {
 void publishFrame(const std::vector<uint8_t>& r, bool fastLive=false) {
     if(connected && !r.empty() && r.size()<=61) {
         if(!fastLive || traceLive) dump("BLE_TX",r);
-        // BLE library accepts a mutable byte pointer.
-        auto data=r; notifyChar->setValue(data.data(),data.size()); notifyChar->notify(); delay(fastLive?LIVE_NOTIFY_GAP:25);
+        // Send complete frame in one notification.
+        if(notifyPacket(r.data(),r.size())) delay(fastLive?LIVE_NOTIFY_GAP:25);
     }
 }
 void readEcmId() {
@@ -263,25 +323,37 @@ void handle(String s) {
     Serial.println("Commands: AUTO, INIT, ID, T10/T11/T13/T16/T17/T20/TD1, LIVE17 (or 10/11/13/16), HENTI, TRACEON/TRACEOFF");
 }
 void setup() {
-    Serial.begin(115200); commands=xQueueCreate(8,sizeof(Command));
-    BLEDevice::init("ECUPRO-DEV"); BLEDevice::setMTU(64);
-    auto server=BLEDevice::createServer(); server->setCallbacks(new ServerCallbacks());
+    Serial.begin(115200); delay(300);
+    Serial.println("R05-C3C boot: starting NimBLE");
+    commands=xQueueCreate(8,sizeof(Command));
+    if(!commands) { Serial.println("[BLE QUEUE ALLOC FAIL]"); while(true) delay(1000); }
+    NimBLEDevice::init("ECUPRO-DEV"); NimBLEDevice::setMTU(247);
+    auto server=NimBLEDevice::createServer(); server->setCallbacks(new ServerCallbacks());
+    server->advertiseOnDisconnect(false); // restart after clearing scanner state in loop
     auto svc=server->createService(serviceId);
-    auto rx=svc->createCharacteristic(writeId,BLECharacteristic::PROPERTY_WRITE);
+    auto rx=svc->createCharacteristic(writeId,NIMBLE_PROPERTY::WRITE,512);
     rx->setCallbacks(new RxCallbacks());
-    notifyChar=svc->createCharacteristic(notifyId,BLECharacteristic::PROPERTY_NOTIFY);
-    notifyChar->addDescriptor(new BLE2902()); svc->start();
-    auto adv=BLEDevice::getAdvertising(); adv->addServiceUUID(serviceId); adv->start();
-    Serial.println("ECUPRO FW R05 (R03 baseline) read-only bench; waiting for AUTO / INIT");
+    notifyChar=svc->createCharacteristic(notifyId,NIMBLE_PROPERTY::NOTIFY,512);
+    notifyChar->setCallbacks(new TxCallbacks());
+    svc->start();
+    auto adv=NimBLEDevice::getAdvertising();
+    adv->addServiceUUID(svc->getUUID()); adv->enableScanResponse(false);
+    const bool advOK=adv->start();
+    Serial.printf("[BLE ADV] %s UUID=%s\n",advOK?"OK":"FAIL",serviceId);
+    Serial.println("ECUPRO FW R05-C3C read-only bench; waiting for AUTO / INIT");
+    Serial.printf("KLINE UART1 TX=%d RX=%d baud=%d\n", KLINE_TX, KLINE_RX, KLINE_BAUD);
 }
 void loop() {
     static String input;
+    static unsigned long lastBleLog=0;
+    if(millis()-lastBleLog>=5000) { lastBleLog=millis(); Serial.printf("BLE STATE: %s\n", connected ? "SUBSCRIBED" : linked ? "LINKED" : "WAITING"); }
     while(Serial.available()) {
         char c=Serial.read(); if(c=='\n'||c=='\r') { if(input.length()) { handle(input); input=""; } }
         else if(input.length()<23) input+=c;
     }
-    if(restartAdvertising.exchange(false)) { pollTable=0; ready=false; supported.clear(); ecmIdentified=false; primaryFailures=0; xQueueReset(commands); BLEDevice::startAdvertising(); }
-    Command c; while(xQueueReceive(commands,&c,0)==pdTRUE) handle(String(c.text));
+    if(restartAdvertising.exchange(false)) { pollTable=0; ready=false; supported.clear(); ecmIdentified=false; primaryFailures=0; xQueueReset(commands); NimBLEDevice::startAdvertising(); }
+    if(stopOnUnsubscribe.exchange(false)) { pollTable=0; healthDue=millis()+2000; }
+    Command c; while(!restartAdvertising.load() && connected.load() && xQueueReceive(commands,&c,0)==pdTRUE) handle(String(c.text));
     if(pollTable) {
         if(supported.empty() || supported.size()>3) { pollTable=0; return; }
         const unsigned long now=millis();

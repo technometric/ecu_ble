@@ -35,6 +35,8 @@ class MainActivity : Activity() {
     private var lastFrame=0L
     private var connectedAt=0L
     private var gattReady=false
+    private var gattStage="IDLE"
+    private var scanAttempts=0
     private var scanStarted=0L
     private var nextScanAt=0L
     private var writeStarted=0L
@@ -85,6 +87,7 @@ class MainActivity : Activity() {
         val arr=JSONArray(assets.open("ecu_profiles.json").bufferedReader().use{it.readText()})
         for(i in 0 until arr.length()){val row=arr.getJSONObject(i);profiles.getOrPut(row.getString("ecmId")){mutableListOf()}.add(row.getString("profile"))}
         resetCells()
+        footer.text="ECUPRO V0.5.3 • Read only"
         start.setOnClickListener {
             if(live){send("HENTI");live=false;start.text="Start Live";status.text="Live berhenti • nilai terakhir";footer.text="HOLD • bukan data realtime"}
             else {if(send("LIVE")){live=true;start.text="Stop Live";lastFrame=SystemClock.elapsedRealtime();status.text="Menunggu live data…"}}
@@ -93,7 +96,7 @@ class MainActivity : Activity() {
         printButton.setOnClickListener { showPrint() }
     }
     override fun onDestroy(){printers.close();super.onDestroy()}
-    override fun onStart(){super.onStart();running=true;nextScanAt=0;checkPermissions();handler.post(watchdog)}
+    override fun onStart(){super.onStart();running=true;nextScanAt=0;scanAttempts=0;handler.removeCallbacks(watchdog);handler.post(watchdog);checkPermissions()}
     override fun onStop(){running=false;handler.removeCallbacksAndMessages(null);stopScan();if(gatt!=null && allowed()){if(live && !busy) writer?.let{it.value="HENTI".toByteArray();gatt?.writeCharacteristic(it)};gatt?.disconnect()};closeConnection();super.onStop()}
     private fun allowed()=permissions().all{checkSelfPermission(it)==PackageManager.PERMISSION_GRANTED}
     private fun permissions()=if(Build.VERSION.SDK_INT>=31) arrayOf(Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -103,30 +106,82 @@ class MainActivity : Activity() {
         if(!running||scanning||gatt!=null||!allowed()||SystemClock.elapsedRealtime()<nextScanAt)return
         if(adapter==null){status.text="Koneksi nirkabel tidak tersedia";return}
         if(!adapter.isEnabled){status.text="Aktifkan koneksi perangkat";return}
-        val scanner=adapter.bluetoothLeScanner?:return
-        status.text="Mencari perangkat…";scanning=true;scanStarted=SystemClock.elapsedRealtime()
-        try{scanner.startScan(listOf(ScanFilter.Builder().setDeviceName("ECUPRO-DEV").build(),ScanFilter.Builder().setDeviceName("ANALIST_PRO").build()),ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),scanCallback)}catch(e:Exception){scanning=false;nextScanAt=SystemClock.elapsedRealtime()+2000;status.text="Pencarian gagal • ulang otomatis"}
+        val scanner=adapter.bluetoothLeScanner ?: run {
+            status.text="Menunggu perangkat tersedia…";nextScanAt=SystemClock.elapsedRealtime()+3000;return
+        }
+        scanAttempts++
+        status.text="Mencari perangkat (#$scanAttempts)…";scanning=true;scanStarted=SystemClock.elapsedRealtime()
+        android.util.Log.d("ECUPRO_BT","SCAN START #$scanAttempts (software UUID/name filter)")
+        try {
+            scanner.startScan(null,ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),scanCallback)
+        } catch(e:Exception) {
+            stopScan();nextScanAt=SystemClock.elapsedRealtime()+5000
+            android.util.Log.w("ECUPRO_BT","SCAN START failed",e)
+            status.text="Pencarian gagal • ulang otomatis"
+        }
     }
     private fun stopScan(){if(scanning && allowed()){try{adapter?.bluetoothLeScanner?.stopScan(scanCallback)}catch(_:Exception){}};scanning=false}
     private val scanCallback=object:ScanCallback(){override fun onScanResult(type:Int,result:ScanResult){handler.post{
         if(!running||!scanning||gatt!=null)return@post
-        val name=result.scanRecord?.deviceName?:result.device.name?:return@post
-        if(name!="ECUPRO-DEV"&&name!="ANALIST_PRO")return@post
-        stopScan();original=name=="ANALIST_PRO";deviceName=name;status.text="Menghubungkan perangkat…";connectedAt=SystemClock.elapsedRealtime()
+        val name=result.scanRecord?.deviceName?:try{result.device.name.orEmpty()}catch(_:SecurityException){""}
+        val hasService=result.scanRecord?.serviceUuids?.contains(ParcelUuid(service))==true
+        if(name!="ECUPRO-DEV"&&name!="ANALIST_PRO"&&!hasService)return@post
+        android.util.Log.d("ECUPRO_BT","Found name=$name address=${result.device.address} service=$hasService rssi=${result.rssi}")
+        stopScan();gattStage="CONNECT";original=name=="ANALIST_PRO";deviceName=name.ifBlank { "ECUPRO-DEV" };status.text="Menghubungkan perangkat…";connectedAt=SystemClock.elapsedRealtime()
         try{gatt=result.device.connectGatt(this@MainActivity,false,callback,BluetoothDevice.TRANSPORT_LE)}catch(e:Exception){nextScanAt=SystemClock.elapsedRealtime()+2000;status.text="Koneksi gagal • ulang otomatis"}
-    }};override fun onScanFailed(errorCode:Int){handler.post{scanning=false;nextScanAt=SystemClock.elapsedRealtime()+2000;status.text="Pencarian gagal ($errorCode) • ulang otomatis"}}}
+    }};override fun onScanFailed(errorCode:Int){handler.post{if(!running||!scanning)return@post;stopScan();nextScanAt=SystemClock.elapsedRealtime()+if(errorCode==6) 30000 else 5000;android.util.Log.w("ECUPRO_BT","SCAN FAILED code=$errorCode attempt=$scanAttempts");status.text="Pencarian gagal ($errorCode) • ulang otomatis"}}}
     private val callback=object:BluetoothGattCallback(){
-        override fun onConnectionStateChange(g:BluetoothGatt,s:Int,newState:Int){handler.post{if(g!==gatt)return@post;if(s==BluetoothGatt.GATT_SUCCESS&&newState==BluetoothProfile.STATE_CONNECTED){status.text="Menyiapkan koneksi…";if(!g.discoverServices())fail(g,"Identifikasi perangkat gagal")}else fail(g,"Perangkat terputus")}}
-        override fun onServicesDiscovered(g:BluetoothGatt,s:Int){handler.post{if(g!==gatt)return@post;if(s!=0){fail(g,"Layanan perangkat gagal");return@post};val svc=g.getService(service);writer=svc?.getCharacteristic(writeId);val notify=svc?.getCharacteristic(notifyId);if(writer==null||notify==null){fail(g,"Layanan perangkat tidak tersedia");return@post};if(!g.requestMtu(64))fail(g,"Konfigurasi koneksi gagal")}}
-        override fun onMtuChanged(g:BluetoothGatt,mtu:Int,s:Int){handler.post{if(g!==gatt)return@post;if(s!=0||mtu<64){fail(g,"Konfigurasi koneksi gagal");return@post};val ch=g.getService(service)?.getCharacteristic(notifyId);val desc=ch?.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"));if(ch==null||desc==null||!g.setCharacteristicNotification(ch,true)){fail(g,"Konfigurasi penerimaan gagal");return@post};desc.value=BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE;if(!g.writeDescriptor(desc))fail(g,"Konfigurasi penerimaan gagal")}}
-        override fun onDescriptorWrite(g:BluetoothGatt,d:BluetoothGattDescriptor,s:Int){handler.post{if(g!==gatt)return@post;if(s!=0){fail(g,"Konfigurasi penerimaan gagal");return@post};gattReady=true;autoAttempts=0
+        override fun onConnectionStateChange(g:BluetoothGatt,s:Int,newState:Int){handler.post{
+            if(g!==gatt)return@post
+            android.util.Log.d("ECUPRO_BT","GATT status=$s state=$newState stage=$gattStage")
+            if(s==BluetoothGatt.GATT_SUCCESS&&newState==BluetoothProfile.STATE_CONNECTED){
+                status.text="Menyiapkan koneksi…";gattStage="DISCOVERY";connectedAt=SystemClock.elapsedRealtime()
+                handler.postDelayed({if(g===gatt && gattStage=="DISCOVERY"){
+                    val ok=g.discoverServices();android.util.Log.d("ECUPRO_BT","discoverServices=$ok")
+                    if(!ok)fail(g,"Identifikasi perangkat gagal")
+                }},400)
+            }else fail(g,"Perangkat terputus ($s/$newState)")
+        }}
+        override fun onServicesDiscovered(g:BluetoothGatt,s:Int){handler.post{
+            if(g!==gatt||gattStage!="DISCOVERY")return@post
+            android.util.Log.d("ECUPRO_BT","Services status=$s UUIDs=${g.services.map{it.uuid}}")
+            if(s!=0){fail(g,"Layanan perangkat gagal ($s)");return@post}
+            val svc=g.getService(service);writer=svc?.getCharacteristic(writeId);val notify=svc?.getCharacteristic(notifyId)
+            android.util.Log.d("ECUPRO_BT","Characteristics=${svc?.characteristics?.map{it.uuid}}")
+            if(writer==null||notify==null){fail(g,"Layanan perangkat tidak tersedia");return@post}
+            gattStage="MTU";connectedAt=SystemClock.elapsedRealtime()
+            val ok=g.requestMtu(247);android.util.Log.d("ECUPRO_BT","requestMtu(247)=$ok")
+            if(!ok)fail(g,"Permintaan MTU gagal")
+        }}
+        override fun onMtuChanged(g:BluetoothGatt,mtu:Int,s:Int){handler.post{
+            if(g!==gatt)return@post
+            android.util.Log.d("ECUPRO_BT","MTU=$mtu status=$s stage=$gattStage")
+            if(gattStage!="MTU")return@post
+            if(s!=0||mtu<64){fail(g,"MTU tidak mencukupi ($mtu/$s)");return@post}
+            val ch=g.getService(service)?.getCharacteristic(notifyId)
+            val desc=ch?.getDescriptor(UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))
+            if(ch==null||desc==null){fail(g,"Karakteristik/CCCD tidak tersedia");return@post}
+            val local=g.setCharacteristicNotification(ch,true)
+            android.util.Log.d("ECUPRO_BT","setNotification=$local")
+            if(!local){fail(g,"Konfigurasi penerimaan gagal");return@post}
+            gattStage="CCCD";connectedAt=SystemClock.elapsedRealtime()
+            desc.value=BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            val ok=g.writeDescriptor(desc);android.util.Log.d("ECUPRO_BT","writeCCCD=$ok")
+            if(!ok)fail(g,"Penulisan CCCD gagal")
+        }}
+        override fun onDescriptorWrite(g:BluetoothGatt,d:BluetoothGattDescriptor,s:Int){handler.post{
+            if(g!==gatt||gattStage!="CCCD"||d.uuid!=UUID.fromString("00002902-0000-1000-8000-00805f9b34fb"))return@post
+            android.util.Log.d("ECUPRO_BT","CCCD status=$s")
+            if(s!=0){fail(g,"Konfigurasi penerimaan gagal ($s)");return@post}
+            gattStage="READY";gattReady=true;autoAttempts=0
             if(original){ready=true;start.isEnabled=true;dtc.isEnabled=true;status.text="Perangkat terhubung";profile.text="ECM belum teridentifikasi"}
-            else {autoRetry.scheduleNow(SystemClock.elapsedRealtime());tryAuto()}}}
+            else {autoRetry.scheduleNow(SystemClock.elapsedRealtime());tryAuto()}
+        }}
         override fun onCharacteristicWrite(g:BluetoothGatt,c:BluetoothGattCharacteristic,s:Int){handler.post{if(g!==gatt)return@post;busy=false;writeStarted=0;if(s!=0){writes.clear();fail(g,"Command gagal ($s)")}else flushWrites()}}
         override fun onCharacteristicChanged(g:BluetoothGatt,c:BluetoothGattCharacteristic){val data=c.value.copyOf();handler.post{if(g===gatt&&c.uuid==notifyId)receive(data)}}
         override fun onCharacteristicChanged(g:BluetoothGatt,c:BluetoothGattCharacteristic,value:ByteArray){val data=value.copyOf();handler.post{if(g===gatt&&c.uuid==notifyId)receive(data)}}
     }
-    private fun fail(g:BluetoothGatt,reason:String){if(g!==gatt)return;closeConnection();nextScanAt=SystemClock.elapsedRealtime()+2000;status.text="$reason • reconnect otomatis";profile.text="ECM belum teridentifikasi";footer.text="Perangkat terputus";resetCells()}
+    private fun fail(g:BluetoothGatt,reason:String){if(g!==gatt)return;android.util.Log.w("ECUPRO_BT","stage=$gattStage reason=$reason");closeConnection();nextScanAt=SystemClock.elapsedRealtime()+2000;status.text="$reason • reconnect otomatis";profile.text="ECM belum teridentifikasi";footer.text="Perangkat terputus";resetCells()}
     private fun tryAuto(){
         if(!running||!gattReady||original||ready||busy||writes.isNotEmpty())return
         val now=SystemClock.elapsedRealtime()
@@ -144,7 +199,7 @@ class MainActivity : Activity() {
         footer.text="AUTO • ulang dalam 2,5 detik"
         autoRetry.failed(SystemClock.elapsedRealtime())
     }
-    private fun closeConnection(){printButton.isEnabled=false;codes.clear();dtcSeen=false;dtcReading=false;dtcSession++;try{gatt?.close()}catch(_:Exception){};gatt=null;writer=null;gattReady=false;autoRetry.cancel();autoAttempts=0;writes.clear();busy=false;writeStarted=0;ready=false;live=false;start.isEnabled=false;start.text="Start Live";dtc.isEnabled=false;primary=null;profileName="ECM ID belum terverifikasi";dtcDialog?.dismiss()}
+    private fun closeConnection(){printButton.isEnabled=false;codes.clear();dtcSeen=false;dtcReading=false;dtcSession++;try{gatt?.close()}catch(_:Exception){};gatt=null;writer=null;gattReady=false;gattStage="IDLE";autoRetry.cancel();autoAttempts=0;writes.clear();busy=false;writeStarted=0;ready=false;live=false;start.isEnabled=false;start.text="Start Live";dtc.isEnabled=false;primary=null;profileName="ECM ID belum terverifikasi";dtcDialog?.dismiss()}
     private fun send(command:String):Boolean{if(!gattReady||writer==null||gatt==null||!allowed())return false;writes.addLast(command);flushWrites();return gatt!=null}
     private fun flushWrites(){if(busy||writes.isEmpty())return;val g=gatt?:return;val w=writer?:return;w.writeType=BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;val command=writes.removeFirst();android.util.Log.d("ECUPRO_TX",command);w.value=command.toByteArray(Charsets.US_ASCII);busy=true;writeStarted=SystemClock.elapsedRealtime();if(!g.writeCharacteristic(w)){busy=false;writes.clear();fail(g,"Pengiriman perintah gagal")}}
     private fun resetCells(){printButton.isEnabled=false;codes.clear();dtcSeen=false;dtcReading=false;dtcSession++;cells.clear();highlights.removeAllViews();parameters.removeAllViews();high.forEach{cell(it,true).text="—"}}
@@ -165,7 +220,7 @@ class MainActivity : Activity() {
                 dtcReading=false; start.isEnabled=ready; dtc.isEnabled=ready
                 val n=dtcPages.size
                 dtcSeen=n==5 && msg.substringAfter(":").toIntOrNull()==5
-                val result="Halaman valid: $n/5 (cakupan terbatas).\n"+if(codes.isEmpty()) "Tidak ada kode pada halaman yang diterima; bukan konfirmasi bebas DTC." else codes.joinToString("\n")
+                val result="Halaman valid: $n/5 (cakupan terbatas).\n"+if(codes.isEmpty()) "Tidak ada kode pada halaman yang diterima; bukan konfirmasi bebas DTC." else codes.joinToString("\n") { DtcDiag.describe(it) }
                 dtcDialog?.setMessage(result); return
             }
             when(b.toString(Charsets.US_ASCII)){
@@ -195,7 +250,7 @@ class MainActivity : Activity() {
             if(!original && page.page !in 1..(if(page.service==0x73)2 else 3))return
             dtcPages.add("%02X/%02X".format(page.service,page.page))
             codes.addAll(page.codes)
-            dtcDialog?.setMessage("Halaman valid: ${dtcPages.size}\n"+codes.joinToString("\n"))
+            dtcDialog?.setMessage("Halaman valid: ${dtcPages.size}\n"+codes.joinToString("\n") { DtcDiag.describe(it) })
         }
     }
     private fun showPrint(){
@@ -205,7 +260,7 @@ class MainActivity : Activity() {
         val ordered=(high+labels.keys).distinct().filter{it in cells}
         val rows=ordered.map{k -> (labels[k]?:k) to (cells[k]?.text?.toString()?.ifBlank{"—"}?:"—")}
         val report=ReceiptFormat.render(profileName,mode,rows,java.util.Date(),
-            codes.toList(),dtcSeen)
+            codes.map { DtcDiag.describe(it) },dtcSeen)
         printers.choose(report)
     }
     private fun showDtc(){
@@ -216,15 +271,18 @@ class MainActivity : Activity() {
         start.isEnabled=false;dtc.isEnabled=false
         dtcDialog=AlertDialog.Builder(this).setTitle("Diagnostic Trouble Codes").setMessage("Membaca DTC…").setPositiveButton("Tutup",null).create()
         dtcDialog?.show();send("DTC")
-        handler.postDelayed({if(session==dtcSession && dtcReading){dtcReading=false;start.isEnabled=ready;dtc.isEnabled=ready;dtcDialog?.setMessage("Pembacaan belum lengkap (${dtcPages.size} halaman).\n"+codes.joinToString("\n"))}},8000)
+        handler.postDelayed({if(session==dtcSession && dtcReading){dtcReading=false;start.isEnabled=ready;dtc.isEnabled=ready;dtcDialog?.setMessage("Pembacaan belum lengkap (${dtcPages.size} halaman).\n"+codes.joinToString("\n") { DtcDiag.describe(it) })}},8000)
     }
     private val watchdog=object:Runnable{override fun run(){
         if(!running)return
         val now=SystemClock.elapsedRealtime()
-        if(allowed()){
-            if(scanning && now-scanStarted>=15000){stopScan();nextScanAt=now+2000}
+        try { if(allowed()){
+            if(scanning && now-scanStarted>=12000){
+                android.util.Log.d("ECUPRO_BT","SCAN TIMEOUT #$scanAttempts; retry in 3000 ms")
+                stopScan();nextScanAt=now+3000;status.text="Perangkat belum ditemukan (#$scanAttempts) • ulang otomatis"
+            }
             if(gatt==null && !scanning)beginScan()
-            if(gatt!=null && !gattReady && now-connectedAt>=20000)gatt?.let{fail(it,"Koneksi timeout")}
+            if(gatt!=null && !gattReady && now-connectedAt>=20000)gatt?.let{fail(it,"Koneksi timeout ($gattStage)")}
             if(gatt!=null && busy && now-writeStarted>=5000)gatt?.let{fail(it,"Perintah timeout")}
             if(gattReady && !original && !ready){
                 if(autoRetry.timedOut(now))ecuUnavailable("timeout respons AUTO")
@@ -232,7 +290,9 @@ class MainActivity : Activity() {
             }
             if(live && now-lastFrame>3000)footer.text="STALE • belum ada frame baru"
             if(live && !original && now-lastFrame>=8000){send("HENTI");ecuUnavailable("live data timeout")}
-        }
-        handler.postDelayed(this,250)
+        } } catch(e:Exception) {
+            android.util.Log.e("ECUPRO_BT","WATCHDOG error",e)
+            stopScan();gatt?.let{fail(it,"Koneksi gagal")};nextScanAt=SystemClock.elapsedRealtime()+5000
+        } finally { if(running)handler.postDelayed(this,250) }
     }}
 }
