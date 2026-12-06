@@ -1,0 +1,19 @@
+menu,request,response,status
+OBD1 Dashboard,ymh_connect then ymh_live_start,ymh_connect_result + status + ymh_live_data,FI candidates only
+OBD1 Grafik,ymh_live_start,ymh_live_data,shared live stream
+OBD1 Diagnostic,ymh_diag_enter,ymh_diag_entered + ymh_diag_data,existing FI implementation untested here
+OBD1 Diagnostic UP/DOWN/ENTER,ymh_diag_cmd cmd up/down/enter,ymh_diag_data,read-only navigation/refresh
+OBD1 Setting CO,ymh_co_enter,ymh_co_entered + ymh_co_data expected,bench probe only; no fabricated response
+OBD1 CO buttons,ymh_diag_cmd cmd up/down/enter and ymh_co_save,ymh_co_saved expected,write disabled
+OBD1 stop,ymh_live_stop / ymh_diag_stop,ymh_diag_stopped for diag,local stop
+OBD1 Petunjuk,none,none,APK local
+OBD2 connect,obd2_connect protocol auto,obd2_connect_result,CAN 11bit 500kbps default
+OBD2 Dashboard/Grafik,obd2_live_start interval,obd2_live_data,13 standard PID candidates gated by bitmap
+OBD2 Baca DTC,obd2_read_dtc,obd2_dtc_result dtcs string array,service 03 selected ECU only
+OBD2 Clear DTC,obd2_clear_dtc,obd2_clear_result ok,service 04 one-shot local arm and RPM zero; experimental
+OBD2 stop,obd2_live_stop,none required,stop telemetry/cancel standby
+OBD2 Petunjuk,none,none,APK local
+
+IMMO read,Immo_read optional model_idx,Immo_read_result,unsupported; no ECU access
+IMMO auto,Immo_read_auto,Immo_read_result,unsupported; no ECU access
+IMMO renew,Immo_reset,Immo_reset_result,unsupported; no ECU access

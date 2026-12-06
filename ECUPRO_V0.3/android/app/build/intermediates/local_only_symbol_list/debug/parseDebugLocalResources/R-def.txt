@@ -1,0 +1,17 @@
+R_DEF: Internal format may change without notice
+local
+id dtc
+id footer
+id header
+id highlights
+id label
+id live
+id parameters
+id print_receipt
+id profile
+id root
+id status
+id value
+layout activity_main
+layout item_parameter
+style AppTheme

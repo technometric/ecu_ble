@@ -26,7 +26,7 @@
 18-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:4:22-73
 19
 20    <application
-20-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:5:5-9:19
+20-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:5:5-10:19
 21        android:allowBackup="false"
 21-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:5:148-175
 22        android:debuggable="true"
@@ -42,26 +42,34 @@
 28        android:theme="@style/AppTheme" >
 28-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:5:116-147
 29        <activity
-29-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:6:9-8:20
-30            android:name="com.ecupro.nativeapp.MainActivity"
-30-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:6:19-47
-31            android:configChanges="orientation|screenSize|keyboardHidden"
-31-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:6:109-170
-32            android:exported="true"
-32-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:6:48-71
-33            android:screenOrientation="portrait" >
-33-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:6:72-108
-34            <intent-filter>
-34-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:7:13-154
-35                <action android:name="android.intent.action.MAIN" />
-35-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:7:28-79
-35-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:7:36-77
-36
-37                <category android:name="android.intent.category.LAUNCHER" />
-37-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:7:79-138
-37-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:7:89-136
-38            </intent-filter>
-39        </activity>
-40    </application>
-41
-42</manifest>
+29-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:6:9-118
+30            android:name="com.ecupro.nativeapp.HondaRemapActivity"
+30-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:6:19-53
+31            android:exported="false"
+31-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:6:54-78
+32            android:screenOrientation="portrait" />
+32-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:6:79-115
+33        <activity
+33-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:7:9-9:20
+34            android:name="com.ecupro.nativeapp.MainActivity"
+34-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:7:19-47
+35            android:configChanges="orientation|screenSize|keyboardHidden"
+35-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:7:109-170
+36            android:exported="true"
+36-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:7:48-71
+37            android:screenOrientation="portrait" >
+37-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:7:72-108
+38            <intent-filter>
+38-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:8:13-154
+39                <action android:name="android.intent.action.MAIN" />
+39-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:8:28-79
+39-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:8:36-77
+40
+41                <category android:name="android.intent.category.LAUNCHER" />
+41-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:8:79-138
+41-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/mobile/app/src/main/AndroidManifest.xml:8:89-136
+42            </intent-filter>
+43        </activity>
+44    </application>
+45
+46</manifest>

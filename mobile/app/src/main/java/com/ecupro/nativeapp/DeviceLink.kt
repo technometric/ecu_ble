@@ -126,7 +126,7 @@ class DeviceLink(private val context: Context, private val onMessage: (JSONObjec
             check(id.optString("id").isNotBlank()) { "Identitas FLASHPRO tidak tersedia" }
             val features = ask("get_features", "features", timeout = 5)
             check(features.optBoolean("honda_diag")) { "Firmware diagnostik FLASHPRO tidak sesuai" }
-            val knownFirmware = id.optString("version") in setOf("0.0.2.8", "0.0.2.9")
+            val knownFirmware = id.optString("version") in setOf("0.0.2.8", "0.0.2.9", "0.0.2.9-honda-diag")
             return id.put("connection", "FLASHPRO SPP")
                 .put("diagClearDtc", knownFirmware)
                 .put("diagResetEcm", knownFirmware)

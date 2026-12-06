@@ -99,7 +99,15 @@ static void fpShaFree(FPSha256* ctx) {fpShaInit(ctx);}
 // ==========================================
 // KONFIGURASI PIN, VERSI, CHIP ID & MODE BENCH
 // ==========================================
+#ifndef FP_HONDA_DIAG_ONLY
+#define FP_HONDA_DIAG_ONLY 0
+#endif
+
+#if FP_HONDA_DIAG_ONLY
+#define FIRMWARE_VERSION        "0.0.2.9-honda-diag"
+#else
 #define FIRMWARE_VERSION        "0.0.2.9"
+#endif
 #define BT_DEVICE_NAME          "FLASHPRO"
 
 // Set ke 'false' agar membaca ECU fisik asli via transceiver L9637D/MC33290.
@@ -2068,25 +2076,32 @@ void abortUpload(const String& errMsg) {
     sendJson(res);
 }
 
-// FLASHPRO APK handles UploadResult in its transfer coroutine, but only
-// OpenBinResult(ok=true) transitions RemapViewModel to BIN_READY.
-// This reports file readiness only: no K-Line command or erase is sent here.
+static bool fpCheckStagedRemap(const FPProfile& profile, String& error);
+
+// APK enters BIN_READY through open_bin_result after the image plan passes.
 static bool fpBinReadyMetadata() {
+    const uint32_t epoch = fpBtEpoch.load(std::memory_order_relaxed);
     JsonDocument event;
     event["type"] = "open_bin_result";
-    const FPProfile* p = fpProfile(verifiedBinEcuId);
-    const bool ready = binUploadVerified && !isUploading && binHasExpectedCrc &&
-        verifiedBinSize > 0 && verifiedBinEcuId.length() > 0 &&
-        verifiedBinEcuId.equalsIgnoreCase(detectedEcuId) &&
-        p && fpLayout(*p) && p->size == verifiedBinSize;
+    const FPProfile* profile = fpProfile(verifiedBinEcuId);
+    const bool matchesTarget = binUploadVerified && !isUploading && binHasExpectedCrc &&
+        verifiedBinEcuId.length() > 0 && verifiedBinEcuId.equalsIgnoreCase(detectedEcuId) &&
+        profile && fpLayout(*profile) && profile->size == verifiedBinSize;
+    String error;
+    const bool ready = matchesTarget && fpCheckStagedRemap(*profile, error);
     event["ok"] = ready;
     event["path"] = ready ? "/ecu_map.bin" : "";
     event["size"] = ready ? verifiedBinSize : 0;
-    event["vendor"] = p ? (strcmp(p->vendor, "Shindengen") == 0 ? 2 : 1) : 0;
-    if (!ready) event["error"] = "BIN/ECU profile not ready for WRITE";
+    event["vendor"] = profile ? (strcmp(profile->vendor, "Shindengen") == 0 ? 2 : 1) : 0;
+    if (!ready) {
+        if (profile) event["expectedBytes"] = profile->size;
+        event["actualBytes"] = verifiedBinSize;
+        event["error"] = error.length() ? error : String("BIN/ECU profile not ready for WRITE");
+    }
+    if (fpBtEpoch.load(std::memory_order_relaxed) != epoch) return false;
     sendJson(event);
     Serial.println(ready ? "[APK BIN_READY] open_bin_result sent; tap WRITE" :
-                           "[APK BIN_READY BLOCKED] BIN/ECU profile mismatch");
+                           "[APK BIN_READY BLOCKED] BIN preflight failed; no ECU write");
     return ready;
 }
 
@@ -3287,6 +3302,40 @@ static bool fpShPlan(File& f,FPProfile& p,unsigned& count,String& sha,String& er
  identityMode=a?"apk_catalog_shindengen":"external_split_id_reference_prefix";
  if(!a)Serial.println("[BIN EXTERNAL] Shindengen split ID and reference prefix/context matched");return true;
 }
+// R42 normal-session policy from FW2. Its cross-ROM approval table is empty.
+static bool fpPlanRemap(File& file, FPProfile& target, FPShImage& image, unsigned& blocks,
+                        String& sha, String& error, String& imageId, String& identityMode,
+                        const FPChecksumPatch*& checksumPatch) {
+    if (!file || !fpLayout(target) || file.size() != target.size) {
+        error = "BIN capacity or ECU layout mismatch; no erase";
+        return false;
+    }
+    const bool planned = target.mode >= 4
+        ? fpShPlan(file, target, blocks, sha, error, imageId, identityMode, image, checksumPatch)
+        : fp68Plan(file, target, blocks, sha, error, imageId, identityMode, checksumPatch);
+    if (!planned) return false;
+
+    const auto* alias = fpCatalog(target, sha);
+    if ((imageId.length() && !imageId.equalsIgnoreCase(target.id)) ||
+        (alias && alias->imageId[0] && strcmp(alias->imageId, target.id))) {
+        error = "Cross-ROM pair not approved; no erase";
+        return false;
+    }
+    return true;
+}
+
+static bool fpCheckStagedRemap(const FPProfile& profile, String& error) {
+    File file = SPIFFS.open("/ecu_map.bin", FILE_READ);
+    FPProfile target = profile;
+    FPShImage image{};
+    unsigned blocks = 0;
+    String sha, imageId, identityMode;
+    const FPChecksumPatch* checksumPatch = nullptr;
+    const bool ready = fpPlanRemap(file, target, image, blocks, sha, error, imageId, identityMode, checksumPatch);
+    if (file) file.close();
+    return ready;
+}
+
 static bool fpShSeed(uint16_t& seed){
  const uint8_t tx[]={0x7B,5,2,4,0x7A};
  if(KLineSerial.available()||fpLedKlineWrite(tx,sizeof(tx))!=sizeof(tx))return false;KLineSerial.flush();
@@ -3766,6 +3815,61 @@ void processCommand(const String& line, bool fromSpp = false) {
     cmd.trim();
     cmd.toLowerCase();
     diagnosticTrace.command(cmd, line, fromSpp);
+#if FP_HONDA_DIAG_ONLY
+    const bool allowed = cmd == "get_device_id" || cmd == "get_features" ||
+        cmd == "bind_device" || cmd == "info" || cmd == "detect" ||
+        cmd == "live_start" || cmd == "live_stop" ||
+        cmd == "diag_sensor_start" || cmd == "diag_sensor_stop" ||
+        cmd == "diag_read_dtc" || cmd == "diag_clear_dtc" || cmd == "diag_reset_ecm";
+    if (!allowed) {
+        JsonDocument response;
+        response["type"] = "error";
+        response["cmd"] = cmd;
+        response["ok"] = false;
+        response["error"] = "Firmware khusus diagnostik Honda";
+        sendJson(response);
+        return;
+    }
+#endif
+    // 6. SMARTKEY HONDA (IMMO / SMK)
+    // V30: no verified Honda IMMO backend. Fail closed; ordinary ECU ID
+    // is not proof of access to immobilizer data or successful renewal.
+    if (cmd == "immo_read" || cmd == "immo_read_auto") {
+        JsonDocument res;
+        res["type"] = "Immo_read_result";
+        res["ok"] = false;
+        res["supported"] = false;
+        res["ack"] = false;
+        res["attempted"] = false;
+        res["vendor"] = "HONDA";
+        res["size"] = 0;
+        res["key_id"] = "";
+        res["ecm_id"] = "";
+        res["model"] = "";
+        res["model_idx"] = doc["model_idx"] | -1;
+        res["data"] = "";
+        res["error"] = "Honda Smartkey read belum didukung: protokol fisik belum terverifikasi";
+        Serial.println("[IMMO READ BLOCKED] No verified backend; no ECU command sent");
+        sendJson(res);
+        return;
+    }
+    if (cmd == "immo_reset") {
+        JsonDocument res;
+        res["type"] = "Immo_reset_result";
+        res["ok"] = false;
+        res["supported"] = false;
+        res["ack"] = false;
+        res["attempted"] = false;
+        res["vendor"] = "HONDA";
+        res["written"] = 0;
+        res["failed"] = 0;
+        res["note"] = "Reset Smartkey tidak dijalankan";
+        res["error"] = "Honda Smartkey reset belum didukung: protokol fisik belum terverifikasi";
+        Serial.println("[IMMO RESET BLOCKED] No verified backend; no ECU command sent");
+        sendJson(res);
+        return;
+    }
+
     if (cmd == "write") {
         fpWaitWrite = false;
         Serial.println("[WRITE RX] Explicit command parsed");
@@ -3809,9 +3913,10 @@ void processCommand(const String& line, bool fromSpp = false) {
         JsonDocument res;
         res["type"] = "features";
         res["honda_diag"] = true;
-        res["yamaha_diag"] = true;
-        res["remap"] = true;
-        res["smartkey"] = true;
+        res["yamaha_diag"] = !FP_HONDA_DIAG_ONLY;
+        res["remap"] = !FP_HONDA_DIAG_ONLY;
+        res["smartkey"] = !FP_HONDA_DIAG_ONLY; // legacy menu capability
+        res["honda_key_id_read"] = false;
         sendJson(res);
     }
     else if (cmd == "bind_device") {
@@ -3984,7 +4089,7 @@ void processCommand(const String& line, bool fromSpp = false) {
                         const FPProfile* found=fpProfile(currentId); FPProfile selected=found?*found:FPProfile{}; const FPProfile* p=found?&selected:nullptr; FPShImage shImage; unsigned count=0,writes=0,bytes=0;
                         bool erasePossible=false; String sha,imageId,identityMode; const FPChecksumPatch* patch=nullptr;
                         if(!p||!fpLayout(*p))error="Unsupported target profile; no erase";
-                        else if(p->mode>=4?fpShPlan(f,selected,count,sha,error,imageId,identityMode,shImage,patch):fp68Plan(f,*p,count,sha,error,imageId,identityMode,patch)) {
+                        else if (fpPlanRemap(f, selected, shImage, count, sha, error, imageId, identityMode, patch)) {
                             res["imageId"]=imageId;res["identityMode"]=identityMode;
                             res["compatibilityVerified"]=false;
                             res["sha256"]=sha;res["checksumCorrected"]=patch!=nullptr;res["programSha256"]=patch?String(patch->correctedSha):sha;res["plannedBlocks"]=count;res["base"]=p->base;
@@ -4175,42 +4280,6 @@ void processCommand(const String& line, bool fromSpp = false) {
         } else sendHondaDtcEnd();
         if(!isUploading)fpOledDiagResult(ack?FPOledPhase::EcuResetAck:FPOledPhase::EcuResetFailed);
         markHondaDiagnosticFinished();
-    }
-
-    // 6. SMARTKEY HONDA (IMMO / SMK)
-    // V30: no verified Honda IMMO backend. Fail closed; ordinary ECU ID
-    // is not proof of access to immobilizer data or successful renewal.
-    else if (cmd == "immo_read" || cmd == "immo_read_auto") {
-        JsonDocument res;
-        res["type"] = "Immo_read_result";
-        res["ok"] = false;
-        res["supported"] = false;
-        res["ack"] = false;
-        res["vendor"] = "HONDA";
-        res["size"] = 0;
-        res["key_id"] = "";
-        res["ecm_id"] = "";
-        res["model"] = "";
-        res["model_idx"] = doc["model_idx"] | -1;
-        res["data"] = "";
-        res["error"] = "Honda Smartkey read belum didukung: protokol fisik belum terverifikasi";
-        Serial.println("[IMMO READ BLOCKED] No verified backend; no ECU command sent");
-        sendJson(res);
-    }
-    else if (cmd == "immo_reset") {
-        JsonDocument res;
-        res["type"] = "Immo_reset_result";
-        res["ok"] = false;
-        res["supported"] = false;
-        res["ack"] = false;
-        res["attempted"] = false;
-        res["vendor"] = "HONDA";
-        res["written"] = 0;
-        res["failed"] = 0;
-        res["note"] = "Reset Smartkey tidak dijalankan";
-        res["error"] = "Honda Smartkey reset belum didukung: protokol fisik belum terverifikasi";
-        Serial.println("[IMMO RESET BLOCKED] No verified backend; no ECU command sent");
-        sendJson(res);
     }
 
     // 7. SCU YAMAHA / SUZUKI (YMSZ I2C EEPROM)
@@ -4547,7 +4616,11 @@ static void fpButtonsPoll(bool transportIdle){
 }
 void setup() {
     Serial.begin(115200);
+#if FP_HONDA_DIAG_ONLY
+    Serial.println("[BUILD] FLASHPRO HONDA DIAG - ECU FISIK");
+#else
     Serial.println("[BUILD] FLASHPRO V35 OBD DUAL UART + INIT RX TRACE");
+#endif
     Serial.printf("[UART MAP] Honda UART2 RX=%d TX=%d; Yamaha UART1 RX=%d TX=%d\n",KLINE_RX_PIN,KLINE_TX_PIN,YMH_KLINE_RX_PIN,YMH_KLINE_TX_PIN);
     pinMode(LED_STATUS_PIN, OUTPUT);
     digitalWrite(LED_STATUS_PIN, LOW);
@@ -4559,12 +4632,14 @@ void setup() {
     initLegacyBluetoothMac();
 
     // 2. Inisialisasi Filesystem & I2C
+#if !FP_HONDA_DIAG_ONLY
     // No implicit format: partition migration may need explicit uploadfs.
     fpSpiffsMounted = SPIFFS.begin(false);
     if (!fpSpiffsMounted) {
         Serial.println("[ERR] SPIFFS mount failed; install partitions.csv and initialize via uploadfs (erases filesystem)");
     }
     fpStorageLog("BOOT");
+#endif
     Wire.begin(I2C_SDA_PIN, I2C_SCL_PIN);
     fpOledBegin();
 

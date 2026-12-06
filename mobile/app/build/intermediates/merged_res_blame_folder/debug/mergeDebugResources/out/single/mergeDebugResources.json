@@ -16,8 +16,16 @@
         "source": "/home/rnd/.gradle/daemon/8.9/com.ecupro.nativeapp-main-6:/drawable/ic_info.xml"
     },
     {
+        "merged": "com.ecupro.nativeapp-debug-4:/drawable_ic_connection.xml.flat",
+        "source": "com.ecupro.nativeapp-main-6:/drawable/ic_connection.xml"
+    },
+    {
         "merged": "/home/rnd/.gradle/daemon/8.9/com.ecupro.nativeapp-debug-4:/drawable_ic_key.xml.flat",
         "source": "/home/rnd/.gradle/daemon/8.9/com.ecupro.nativeapp-main-6:/drawable/ic_key.xml"
+    },
+    {
+        "merged": "/home/rnd/.gradle/daemon/8.9/com.ecupro.nativeapp-debug-4:/drawable-nodpi_brand_honda.png.flat",
+        "source": "/home/rnd/.gradle/daemon/8.9/com.ecupro.nativeapp-main-6:/drawable-nodpi/brand_honda.png"
     },
     {
         "merged": "/home/rnd/.gradle/daemon/8.9/com.ecupro.nativeapp-debug-4:/layout_activity_main.xml.flat",
@@ -28,16 +36,16 @@
         "source": "/home/rnd/.gradle/daemon/8.9/com.ecupro.nativeapp-main-6:/mipmap-anydpi-v26/ic_launcher.xml"
     },
     {
-        "merged": "com.ecupro.nativeapp-debug-4:/layout_activity_main.xml.flat",
-        "source": "com.ecupro.nativeapp-main-6:/layout/activity_main.xml"
-    },
-    {
         "merged": "/home/rnd/.gradle/daemon/8.9/com.ecupro.nativeapp-debug-4:/drawable_ic_ecupro_foreground.xml.flat",
         "source": "/home/rnd/.gradle/daemon/8.9/com.ecupro.nativeapp-main-6:/drawable/ic_ecupro_foreground.xml"
     },
     {
         "merged": "/home/rnd/.gradle/daemon/8.9/com.ecupro.nativeapp-debug-4:/drawable_ic_pin.xml.flat",
         "source": "/home/rnd/.gradle/daemon/8.9/com.ecupro.nativeapp-main-6:/drawable/ic_pin.xml"
+    },
+    {
+        "merged": "/home/rnd/.gradle/daemon/8.9/com.ecupro.nativeapp-debug-4:/drawable-nodpi_brand_yamaha.png.flat",
+        "source": "/home/rnd/.gradle/daemon/8.9/com.ecupro.nativeapp-main-6:/drawable-nodpi/brand_yamaha.png"
     },
     {
         "merged": "com.ecupro.nativeapp-debug-4:/layout_feature_card.xml.flat",

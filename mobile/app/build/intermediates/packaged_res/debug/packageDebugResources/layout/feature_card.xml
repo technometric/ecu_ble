@@ -1,9 +1,9 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:minHeight="142dp"
+    android:minHeight="100dp"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="11dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -13,37 +13,36 @@
 
         <ImageView
             android:id="@+id/card_icon"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="33dp"
+            android:layout_height="33dp"
             android:importantForAccessibility="no"
-            android:padding="7dp" />
+            android:padding="6dp" />
 
         <TextView
-            android:id="@+id/card_footer"
+            android:id="@+id/card_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
+            android:layout_marginStart="7dp"
             android:layout_weight="1"
-            android:gravity="end"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp"
+            android:textColor="#1C2550"
+            android:textSize="14sp"
             android:textStyle="bold" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/card_title"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:textColor="#FFFFFF"
-        android:textSize="16sp"
-        android:textStyle="bold" />
 
     <TextView
         android:id="@+id/card_desc"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:textColor="#F5F5FF"
+        android:layout_marginTop="6dp"
+        android:textColor="#4C5A78"
         android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/card_footer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:gravity="end"
+        android:textSize="11sp"
+        android:textStyle="bold" />
 </LinearLayout>

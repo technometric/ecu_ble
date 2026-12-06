@@ -27,6 +27,10 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme" >
         <activity
+            android:name="com.ecupro.nativeapp.HondaRemapActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+        <activity
             android:name="com.ecupro.nativeapp.MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true"

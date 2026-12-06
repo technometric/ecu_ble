@@ -1,6 +1,9 @@
 R_DEF: Internal format may change without notice
 local
 color icon_background
+drawable brand_honda
+drawable brand_yamaha
+drawable ic_connection
 drawable ic_diag
 drawable ic_ecupro
 drawable ic_ecupro_foreground

@@ -1,0 +1,84 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="com.ecupro.diag"
+4    android:versionCode="5"
+5    android:versionName="0.5-dtc-lab" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="23"
+9        android:targetSdkVersion="35" />
+10
+11    <uses-feature
+11-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:2:5-89
+12        android:name="android.hardware.bluetooth_le"
+12-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:2:19-63
+13        android:required="true" />
+13-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:2:64-87
+14
+15    <uses-permission
+15-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:3:5-94
+16        android:name="android.permission.BLUETOOTH"
+16-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:3:22-65
+17        android:maxSdkVersion="30" />
+17-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:3:66-92
+18    <uses-permission
+18-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:4:5-100
+19        android:name="android.permission.BLUETOOTH_ADMIN"
+19-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:4:22-71
+20        android:maxSdkVersion="30" />
+20-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:4:72-98
+21    <uses-permission
+21-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:5:5-105
+22        android:name="android.permission.ACCESS_FINE_LOCATION"
+22-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:5:22-76
+23        android:maxSdkVersion="30" />
+23-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:5:77-103
+24    <uses-permission
+24-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:6:5-119
+25        android:name="android.permission.BLUETOOTH_SCAN"
+25-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:6:22-70
+26        android:usesPermissionFlags="neverForLocation" />
+26-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:6:71-117
+27    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+27-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:7:5-75
+27-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:7:22-73
+28
+29    <queries>
+29-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:8:5-74
+30        <package android:name="woyou.aidlservice.jiuiv5" />
+30-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:8:14-64
+30-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:8:23-62
+31    </queries>
+32
+33    <application
+33-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:9:5-13:19
+34        android:allowBackup="false"
+34-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:9:73-100
+35        android:debuggable="true"
+36        android:extractNativeLibs="false"
+37        android:label="ECUPRO"
+37-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:9:18-40
+38        android:theme="@style/AppTheme" >
+38-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:9:41-72
+39        <activity
+39-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:10:9-12:20
+40            android:name="com.ecupro.diag.MainActivity"
+40-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:10:19-47
+41            android:exported="true"
+41-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:10:48-71
+42            android:screenOrientation="portrait" >
+42-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:10:72-108
+43            <intent-filter>
+43-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:11:13-154
+44                <action android:name="android.intent.action.MAIN" />
+44-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:11:28-79
+44-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:11:36-77
+45
+46                <category android:name="android.intent.category.LAUNCHER" />
+46-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:11:79-138
+46-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:11:89-136
+47            </intent-filter>
+48        </activity>
+49    </application>
+50
+51</manifest>

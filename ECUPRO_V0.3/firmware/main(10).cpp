@@ -1,0 +1,346 @@
+#include <Arduino.h>
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLE2902.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <vector>
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+
+// R05-C3: same protocol as R05; board-specific pins from PlatformIO.
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+#ifndef KLINE_RX
+#define KLINE_RX 4
+#endif
+#ifndef KLINE_TX
+#define KLINE_TX 5
+#endif
+#else
+#ifndef KLINE_RX
+#define KLINE_RX 16
+#endif
+#ifndef KLINE_TX
+#define KLINE_TX 17
+#endif
+#endif
+#ifndef KLINE_BAUD
+#define KLINE_BAUD 10400
+#endif
+static_assert(KLINE_RX != KLINE_TX, "K-line RX and TX must differ");
+// Use a proper non-inverting automotive K-line transceiver, never direct 12 V.
+HardwareSerial ecu(1);
+BLECharacteristic *notifyChar = nullptr;
+QueueHandle_t commands;
+struct Command { char text[24]; };
+std::atomic<bool> connected{false};
+std::atomic<bool> restartAdvertising{false};
+bool ready = false;
+uint8_t pollTable = 0;
+// Live only: start-to-start target periods. Actual intervals depend on ECU/BLE.
+constexpr uint32_t PRIMARY_PERIOD = 100;
+constexpr uint32_t O2_PERIOD = 300;
+constexpr uint32_t SWITCH_PERIOD = 500;
+constexpr uint32_t LIVE_NOTIFY_GAP = 10;
+unsigned long tableDue[3] = {};
+bool traceLive = false;
+struct LiveStats {
+    unsigned long started = 0, lastPrimary = 0;
+    unsigned long lastGap = 0, maxGap = 0, lastRtt = 0;
+    unsigned long primaryOK = 0, o2OK = 0, switchOK = 0, failed = 0;
+    bool havePrimary = false;
+} stats;
+uint8_t primaryFailures = 0;
+unsigned long healthDue = 0;
+std::vector<uint8_t> supported;
+bool ecmIdentified = false;
+unsigned long idDue = 0;
+void status(const String& s) {
+    Serial.println(s);
+    if(connected) { notifyChar->setValue(s.c_str()); notifyChar->notify(); delay(25); }
+}
+// R05: wrap-safe comparisons on ESP32's 32-bit millis().
+uint32_t periodFor(uint8_t t) {
+    return t==0x20 ? O2_PERIOD : t==0xd1 ? SWITCH_PERIOD : PRIMARY_PERIOD;
+}
+// Oldest overdue deadline wins; primary wins ties. No catch-up burst.
+int pickDue(uint32_t now, const unsigned long *deadlines, size_t count) {
+    int best=-1; int32_t oldest=-1;
+    for(size_t i=0;i<count;++i) {
+        int32_t late=int32_t(now-uint32_t(deadlines[i]));
+        if(late>=0 && (best<0 || late>oldest)) { best=int(i); oldest=late; }
+    }
+    return best;
+}
+void startLive(uint8_t t) {
+    pollTable=t; primaryFailures=0;
+    const unsigned long now=millis();
+    tableDue[0]=now; tableDue[1]=now+120; tableDue[2]=now+240;
+    stats=LiveStats{}; stats.started=now;
+}
+void reportLiveStats() {
+    const unsigned long now=millis(), elapsed=now-stats.started;
+    if(elapsed<2000) return;
+    Serial.printf("R05 LIVE_STATS elapsed=%lu ms primary=%lu o2=%lu switch=%lu fail=%lu primary_hz=%.2f gap_last=%lu ms gap_max=%lu ms rtt_last=%lu ms\n",
+        elapsed,stats.primaryOK,stats.o2OK,stats.switchOK,stats.failed,
+        stats.primaryOK*1000.0/elapsed,stats.lastGap,stats.maxGap,stats.lastRtt);
+    stats.started=now; stats.primaryOK=stats.o2OK=stats.switchOK=stats.failed=0; stats.maxGap=0;
+}
+const char *serviceId = "6E400001-B5A3-F393-E0A9-E50E24DCCA9E";
+const char *writeId = "6E400002-B5A3-F393-E0A9-E50E24DCCA9E";
+const char *notifyId = "6E400003-B5A3-F393-E0A9-E50E24DCCA9E";
+
+void enqueue(const char *s) {
+    Command c{}; if (strlen(s) >= sizeof(c.text)) return;
+    strncpy(c.text, s, sizeof(c.text)-1);
+    xQueueSend(commands, &c, 0);
+}
+class RxCallbacks : public BLECharacteristicCallbacks {
+    void onWrite(BLECharacteristic *ch) override {
+        auto s = ch->getValue(); enqueue(s.c_str());
+    }
+};
+class ServerCallbacks : public BLEServerCallbacks {
+    void onConnect(BLEServer*) override { connected = true; }
+    void onDisconnect(BLEServer*) override {
+        connected = false; restartAdvertising = true; enqueue("HENTI");
+    }
+};
+void dump(const char *tag, const std::vector<uint8_t>& b) {
+    Serial.print(tag); for (auto v:b) Serial.printf(" %02X",v); Serial.println();
+}
+uint8_t sum(const uint8_t *p,size_t n) {
+    uint8_t s=0; for(size_t i=0;i<n;i++) s+=p[i]; return s;
+}
+// R05: recover a valid response even when the local echo is corrupted.
+// Match response header, service, optional table ID, length and checksum.
+std::vector<uint8_t> extractValidFrame(const std::vector<uint8_t>& raw,
+                                      uint8_t header, uint8_t service,
+                                      int tableId = -1) {
+    for (size_t i=0; i+4<=raw.size(); ++i) {
+        if(raw[i]!=header || raw[i+2]!=service) continue;
+        const size_t len=raw[i+1];
+        if(len < (tableId>=0 ? 5u : 4u) || len>raw.size()-i) continue;
+        if(tableId>=0 && raw[i+3]!=uint8_t(tableId)) continue;
+        if(sum(raw.data()+i,len)!=0) continue;
+        return {raw.begin()+i,raw.begin()+i+len};
+    }
+    return {};
+}
+// Keep original TX/RX logs. Do not terminate on corrupted echo alone.
+std::vector<uint8_t> exchange(const uint8_t *p,size_t n,
+                              uint8_t header,uint8_t service,int tableId=-1,
+                              bool fastLive=false) {
+    while(ecu.available()) ecu.read();
+    if(!fastLive || traceLive) dump("TX",std::vector<uint8_t>(p,p+n));
+    ecu.write(p,n); ecu.flush();
+    std::vector<uint8_t> r, frame;
+    unsigned long start=millis(),last=start;
+    while(millis()-start<350 && r.size()<128) {
+        while(ecu.available() && r.size()<128) {
+            r.push_back(ecu.read()); last=millis();
+        }
+        frame=extractValidFrame(r,header,service,tableId);
+        // A complete matching frame with valid checksum is enough during LIVE.
+        // Preserve R03's 25 ms tail wait for initialization/probing/manual reads.
+        if(!frame.empty() && (fastLive || millis()-last>=25)) break;
+        delay(1);
+    }
+    const bool detail=!fastLive || traceLive || frame.empty();
+    if(detail) {
+        if(fastLive && !traceLive) dump("TX",std::vector<uint8_t>(p,p+n));
+        dump("RX_RAW",r);
+    }
+    if(r.size()>=n && std::equal(p,p+n,r.begin())) r.erase(r.begin(),r.begin()+n);
+    if(detail) dump("RX_NO_ECHO",r);
+    frame=extractValidFrame(r,header,service,tableId);
+    if(detail) dump("RX_FRAME",frame);
+    if(frame.empty()) Serial.println("R05 FRAME_NOT_FOUND");
+    return frame;
+}
+bool valid(const std::vector<uint8_t>& r) {
+    return r.size()>=4 && r.size()==r[1] && sum(r.data(),r.size())==0;
+}
+void initECU() {
+    pollTable=0; ready=false; ecmIdentified=false; ecu.end();
+    pinMode(KLINE_TX,OUTPUT); digitalWrite(KLINE_TX,HIGH); delay(20);
+    digitalWrite(KLINE_TX,LOW); delay(70); digitalWrite(KLINE_TX,HIGH); delay(120);
+    ecu.begin(KLINE_BAUD,SERIAL_8N1,KLINE_RX,KLINE_TX);
+    const uint8_t wake[]={0xfe,0x04,0x72,0x8c};
+    const uint8_t init[]={0x72,0x05,0x00,0xf0,0x99};
+    auto a=exchange(wake,sizeof(wake),0x0e,0x72);
+    Serial.println(a.empty()?"R05 WAKE_FRAME_NOT_FOUND":"R05 WAKE_OK"); delay(30);
+    auto b=exchange(init,sizeof(init),0x02,0x00);
+    ready=valid(b) && b[0]==0x02 && b[2]==0x00; // confirmed against supplied R02/R03 bench log
+    status(ready?"!INIT_OK":"!INIT_FAIL");
+}
+// Minimum lengths match the existing Kotlin V0.3 decoder; 5-byte replies
+// acknowledge the request but carry no diagnostic payload.
+bool usableTable(uint8_t t, const std::vector<uint8_t>& r) {
+    if(!valid(r) || r[0]!=0x02 || r[2]!=0x71 || r[3]!=t || r.size()>61) return false;
+    switch(t) {
+        case 0x10: case 0x11: return r.size()>=22;
+        case 0x13: return r.size()>=19;
+        case 0x16: return r.size()>=28;
+        case 0x17: return r.size()>=21;
+        case 0x20: return r.size()==8;
+        case 0xd1: return r.size()==11;
+        default: return false;
+    }
+}
+std::vector<uint8_t> idNotification(const std::vector<uint8_t>& r) {
+    // 02 0F 71 00 [5 ECM ID bytes] [5 additional bytes] checksum.
+    // Confirmed format in published Keihin examples; bench validation pending.
+    if(!valid(r) || r.size()!=15 || r[0]!=2 || r[2]!=0x71 || r[3]!=0) return {};
+    if(std::all_of(r.begin()+4,r.begin()+9,[](uint8_t v){return v==0;}) ||
+       std::all_of(r.begin()+4,r.begin()+9,[](uint8_t v){return v==0xff;})) return {};
+    std::vector<uint8_t> out{0xab}; out.insert(out.end(),r.begin()+4,r.begin()+9); return out;
+}
+void publishFrame(const std::vector<uint8_t>& r, bool fastLive=false) {
+    if(connected && !r.empty() && r.size()<=61) {
+        if(!fastLive || traceLive) dump("BLE_TX",r);
+        // BLE library accepts a mutable byte pointer.
+        auto data=r; notifyChar->setValue(data.data(),data.size()); notifyChar->notify(); delay(fastLive?LIVE_NOTIFY_GAP:25);
+    }
+}
+void readEcmId() {
+    if(!ready) return;
+    const uint8_t p[]={0x72,0x05,0x71,0x00,0x18};
+    auto r=exchange(p,sizeof(p),0x02,0x71,0x00);
+    auto id=idNotification(r);
+    ecmIdentified=!id.empty(); idDue=millis()+5000;
+    if(ecmIdentified) { dump("R05 ECM_ID_AB",id); publishFrame(id); }
+    else Serial.println("R05 ECM_ID_UNVERIFIED (expect 15-byte Table 00)");
+}
+bool table(uint8_t t, bool publish=true, bool fastLive=false) {
+    if(!ready) { Serial.println("Run INIT successfully first"); return false; }
+    uint8_t p[]={0x72,0x05,0x71,t,0}; p[4]=uint8_t(0-sum(p,4));
+    const unsigned long requestStart=millis();
+    auto r=exchange(p,sizeof(p),0x02,0x71,t,fastLive);
+    if(fastLive && t==pollTable) stats.lastRtt=millis()-requestStart;
+    if(!usableTable(t,r)) {
+        Serial.printf("R05 TABLE_%02X %s len=%u\n",t,r.size()==5?"EMPTY":"UNUSABLE",(unsigned)r.size());
+        return false;
+    }
+    if(!fastLive || traceLive) Serial.printf("R05 TABLE_%02X DATA_OK len=%u\n",t,(unsigned)r.size());
+    if(publish) publishFrame(r,fastLive);
+    return true;
+}
+bool allowed(uint8_t t) { return t==0x10||t==0x11||t==0x13||t==0x16||t==0x17||t==0x20||t==0xd1; }
+// Experimental read-only DTC: five pages found in reference BIN.
+void readDtc() {
+    pollTable=0; healthDue=millis()+2000;
+    if(!ready) { status("!DTC_NOT_READY"); return; }
+    status("!DTC_BEGIN"); unsigned ok=0;
+    for(auto service: {0x73,0x74}) {
+        for(int page=1;page<=(service==0x73?2:3);++page) {
+            if(!connected || restartAdvertising) return;
+            uint8_t req[]={0x72,5,uint8_t(service),uint8_t(page),0};
+            req[4]=uint8_t(0-sum(req,4));
+            auto r=exchange(req,5,2,service,page);
+            if(valid(r)&&r.size()==12 && r[4]==0) { publishFrame(r); ++ok; }
+            else Serial.printf("R05 DTC_UNSUPPORTED %02X/%02X\n",service,page);
+        }
+    }
+    healthDue=millis()+2000;
+    status(String("!DTC_END:")+String(ok));
+}
+void handle(String s) {
+    s.trim(); s.toUpperCase();
+    if(s=="TRACEON" || s=="TRACEOFF") {
+        traceLive=(s=="TRACEON"); Serial.println(traceLive?"R05 TRACE ON":"R05 TRACE OFF"); return;
+    }
+    if(s=="HENTI"||s=="STOP") { pollTable=0; healthDue=millis()+2000; status("!STOP"); return; }
+    if(s=="ID") { readEcmId(); return; }
+    if(s=="INIT" || s=="AUTO") {
+        supported.clear(); primaryFailures=0; initECU();
+        if(!ready) return;
+        readEcmId();
+        for(uint8_t t: {0x10,0x11,0x13,0x16,0x17}) {
+            if(table(t)) { supported.push_back(t); Serial.printf("R05 PRIMARY_TABLE=%02X\n",t); break; }
+        }
+        if(supported.empty()) { ready=false; status("!NO_TABLE"); return; }
+        for(uint8_t t: {0x20,0xd1}) if(table(t)) supported.push_back(t);
+        healthDue=millis()+2000; status("!READY"); return;
+    }
+    if(s=="LIVE") {
+        if(!supported.empty() && ready) { startLive(supported[0]); status("!LIVE"); }
+        else status("!NO_TABLE");
+        return;
+    }
+    if(s=="DTC") { readDtc(); return; }
+    bool live=s.startsWith("LIVE"); bool single=s.startsWith("T");
+    if((live&&s.length()==6)||(single&&s.length()==3)) {
+        String hex=s.substring(live?4:1); char *end=nullptr;
+        unsigned long t=strtoul(hex.c_str(),&end,16);
+        if(*end||t>255||!allowed(t)) return;
+        if(live && ready && t!=0x20&&t!=0xd1) { supported={uint8_t(t),0x20,0xd1}; startLive(uint8_t(t)); }
+        else if(single) table(t);
+        return;
+    }
+    Serial.println("Commands: AUTO, INIT, ID, T10/T11/T13/T16/T17/T20/TD1, LIVE17 (or 10/11/13/16), HENTI, TRACEON/TRACEOFF");
+}
+void setup() {
+    Serial.begin(115200); commands=xQueueCreate(8,sizeof(Command));
+    BLEDevice::init("ECUPRO-DEV"); BLEDevice::setMTU(64);
+    auto server=BLEDevice::createServer(); server->setCallbacks(new ServerCallbacks());
+    auto svc=server->createService(serviceId);
+    auto rx=svc->createCharacteristic(writeId,BLECharacteristic::PROPERTY_WRITE);
+    rx->setCallbacks(new RxCallbacks());
+    notifyChar=svc->createCharacteristic(notifyId,BLECharacteristic::PROPERTY_NOTIFY);
+    notifyChar->addDescriptor(new BLE2902()); svc->start();
+    auto adv=BLEDevice::getAdvertising(); adv->addServiceUUID(serviceId); adv->start();
+    #if defined(CONFIG_IDF_TARGET_ESP32C3)
+    Serial.println("ECUPRO FW R05-C3 read-only bench; waiting for AUTO / INIT");
+#else
+    Serial.println("ECUPRO FW R05 (R03 baseline) read-only bench; waiting for AUTO / INIT");
+#endif
+    Serial.printf("KLINE UART1 TX=%d RX=%d baud=%d\n", KLINE_TX, KLINE_RX, KLINE_BAUD);
+}
+void loop() {
+    static String input;
+    while(Serial.available()) {
+        char c=Serial.read(); if(c=='\n'||c=='\r') { if(input.length()) { handle(input); input=""; } }
+        else if(input.length()<23) input+=c;
+    }
+    if(restartAdvertising.exchange(false)) { pollTable=0; ready=false; supported.clear(); ecmIdentified=false; primaryFailures=0; xQueueReset(commands); BLEDevice::startAdvertising(); }
+    Command c; while(xQueueReceive(commands,&c,0)==pdTRUE) handle(String(c.text));
+    if(pollTable) {
+        if(supported.empty() || supported.size()>3) { pollTable=0; return; }
+        const unsigned long now=millis();
+        const int slot=pickDue(now,tableDue,supported.size());
+        if(slot>=0) {
+            const uint8_t t=supported[slot];
+            const bool primary=slot==0;
+            // Deadline is anchored to this actual start, not the previous deadline.
+            // Never enqueue multiple missed periods.
+            tableDue[slot]=now+periodFor(t);
+            if(primary) {
+                if(stats.havePrimary) {
+                    stats.lastGap=now-stats.lastPrimary;
+                    stats.maxGap=std::max(stats.maxGap,stats.lastGap);
+                }
+                stats.lastPrimary=now; stats.havePrimary=true;
+            }
+            const bool ok=table(t,true,true);
+            if(primary) primaryFailures=ok?0:primaryFailures+1;
+            if(!ok) ++stats.failed;
+            else if(primary) ++stats.primaryOK;
+            else if(t==0x20) ++stats.o2OK;
+            else if(t==0xd1) ++stats.switchOK;
+        }
+        reportLiveStats();
+    } else if(connected && ready && !supported.empty() && (int32_t)(millis()-healthDue)>=0) {
+        // Read-only link health check, no notification and no dashboard update.
+        const bool ok=table(supported[0],false);
+        primaryFailures=ok?0:primaryFailures+1;
+        healthDue=millis()+2000;
+    }
+    if(connected && ready && !ecmIdentified && !supported.empty() && primaryFailures==0 && (int32_t)(millis()-idDue)>=0) readEcmId();
+    if(primaryFailures>=3) {
+        ready=false; pollTable=0; supported.clear(); primaryFailures=0;
+        status("!ECU_LOST");
+    }
+    delay(2);
+}
