@@ -1,5 +1,6 @@
 R_DEF: Internal format may change without notice
 local
+id app_version
 id dtc
 id footer
 id header

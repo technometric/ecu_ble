@@ -1,10 +1,11 @@
-"""ECUPRO ECU Simulator S04 - dynamic desktop GUI.
+"""ECUPRO ECU Simulator S06 - dynamic desktop GUI.
 Profile selects ECM ID / label. Diagnostic table selects the decoder family.
 Compatible with the existing simulator firmware command set:
   CLEAR
   FRAME <HEX>
 """
 import json
+import csv
 import queue
 import threading
 import time
@@ -145,6 +146,8 @@ def primary(table, values):
 
 
 def packets(ecmid, table, values, o2, trim, switch, pump, fan, dtc_pairs):
+    if len(ecmid)!=10 or any(c not in "0123456789abcdefABCDEF" for c in ecmid):
+        raise ValueError("ECM ID must contain exactly 10 hex digits")
     out = [
         frame(0x71, 0, bytes.fromhex(ecmid) + bytes(5)),
         primary(table, values),
@@ -190,7 +193,7 @@ class SpinField(ttk.Frame):
 
 class App:
     def __init__(self,root):
-        self.root=root; root.title('ECUPRO | ECU Simulator S04'); root.geometry('1040x740'); root.minsize(820,620)
+        self.root=root; root.title('ECUPRO | ECU Simulator S06'); root.geometry('1040x740'); root.minsize(820,620)
         self.serial=None; self.active=None; self.busy=False; self.pending=False; self.timer=None; self.ready_at=0; self.results=queue.Queue(); self.fields={}; self.aux={}; self.profile_indices=[]; self.last_payload=None
         self.status=tk.StringVar(value='USB disconnected'); self.identity=tk.StringVar(value='No profile applied'); self.hint=tk.StringVar(); self.auto=tk.BooleanVar(value=True); self.search=tk.StringVar(); self.port=tk.StringVar(value='/dev/ttyUSB0'); self.dtc=tk.StringVar(value=''); self.raw_switch=tk.StringVar(value='0'); self.raw_mode=tk.BooleanVar(value=False)
         self.build(); self.filter_profiles(); idx=next((i for i,p in enumerate(PROFILES) if p['ecmId']=='0101AE0F01'),0); self.profile.current(idx); self.profile_changed(); self.refresh_ports(); self.root.after(50,self.poll); self.root.protocol('WM_DELETE_WINDOW',self.close)
@@ -199,7 +202,7 @@ class App:
         st=ttk.Style(r); st.theme_use('clam'); st.configure('.',background=BG,foreground=FG,font=('DejaVu Sans',10)); st.configure('TFrame',background=BG); st.configure('TLabel',background=BG,foreground=FG); st.configure('Muted.TLabel',foreground=MUTED); st.configure('Title.TLabel',font=('DejaVu Sans',19,'bold'),foreground=ACC); st.configure('TButton',padding=7,background=PANEL,foreground=FG); st.map('TButton',background=[('active','#334155')]); st.configure('Accent.TButton',background='#0369a1',foreground='white'); st.configure('TEntry',fieldbackground=PANEL,foreground=FG,insertcolor=FG); st.configure('TCombobox',fieldbackground=PANEL,foreground=FG,arrowcolor=FG); st.map('TCombobox',fieldbackground=[('readonly',PANEL)],foreground=[('readonly',FG)]); st.configure('TSpinbox',fieldbackground=PANEL,foreground=FG,arrowcolor=FG,insertcolor=FG); st.configure('TNotebook',background=BG,borderwidth=0); st.configure('TNotebook.Tab',padding=(16,8),background=PANEL); st.map('TNotebook.Tab',background=[('selected','#075985')]); st.configure('TCheckbutton',background=BG,foreground=FG); st.configure('TLabelframe',background=BG,foreground=FG); st.configure('TLabelframe.Label',background=BG,foreground=ACC); r.option_add('*TCombobox*Listbox.background',PANEL); r.option_add('*TCombobox*Listbox.foreground',FG)
         st.configure('Card.TFrame',background=PANEL); st.configure('Card.TLabel',background=PANEL,foreground=FG,font=('DejaVu Sans',10,'bold')); st.configure('Bench.Horizontal.TScale',background=ACC,troughcolor='#34445a',bordercolor=PANEL,lightcolor=ACC,darkcolor=ACC); st.configure('TSpinbox',bordercolor='#41536c',lightcolor=PANEL,darkcolor=PANEL); st.configure('TButton',bordercolor='#34445a',lightcolor=PANEL,darkcolor=PANEL); st.configure('TLabelframe',bordercolor='#34445a',lightcolor=BG,darkcolor=BG); st.configure('TNotebook',bordercolor='#34445a',lightcolor=BG,darkcolor=BG)
         top=ttk.Frame(r,padding=(16,12)); top.grid(row=0,column=0,sticky='ew'); top.columnconfigure(0,weight=1)
-        ttk.Label(top,text='ECUPRO  /  ECU SIMULATOR',style='Title.TLabel').grid(row=0,column=0,sticky='w'); ttk.Label(top,text='S04   •   UART bench lab',style='Muted.TLabel').grid(row=1,column=0,sticky='w')
+        ttk.Label(top,text='ECUPRO  /  ECU SIMULATOR',style='Title.TLabel').grid(row=0,column=0,sticky='w'); ttk.Label(top,text='S06   •   UART bench lab',style='Muted.TLabel').grid(row=1,column=0,sticky='w')
         usb=ttk.Frame(top); usb.grid(row=0,column=1,rowspan=2,sticky='e'); self.ports=ttk.Combobox(usb,textvariable=self.port,width=19); self.ports.pack(side='left'); ttk.Button(usb,text='Refresh',command=self.refresh_ports).pack(side='left',padx=4); self.connect_btn=ttk.Button(usb,text='Connect USB',command=self.connect); self.connect_btn.pack(side='left'); ttk.Label(usb,textvariable=self.status,style='Muted.TLabel').pack(side='left',padx=8)
         sel=ttk.LabelFrame(r,text='01   Virtual ECU',padding=12); sel.grid(row=1,column=0,sticky='ew',padx=16,pady=4); sel.columnconfigure(1,weight=1)
         ttk.Label(sel,text='Search model / ECM ID').grid(row=0,column=0,sticky='w',padx=(0,12)); ttk.Entry(sel,textvariable=self.search).grid(row=0,column=1,sticky='ew'); self.search.trace_add('write',lambda *_:self.filter_profiles()); ttk.Label(sel,text='Profile').grid(row=1,column=0,sticky='w',pady=6); self.profile=ttk.Combobox(sel,state='readonly'); self.profile.grid(row=1,column=1,sticky='ew',pady=6); self.profile.bind('<<ComboboxSelected>>',self.profile_changed)
@@ -262,8 +265,7 @@ class App:
             a=int(float(self.aux['O2 raw'].get())); b=int(float(self.aux['Trim raw'].get())); self.o2preview.set(f'O2 voltage {a/195.195:.4f} V   |   Fuel trim {b/128.257:.4f}   |   AFR est. {b/128.257*14.76:.4f}')
         except (ValueError,KeyError,AttributeError):pass
         if self.table.get()=='13' and hasattr(self,'o2preview'):self.o2preview.set('No O2 data in this synthetic table')
-        if self.timer:self.root.after_cancel(self.timer); self.timer=None
-        if self.auto.get() and self.active and self.serial:self.timer=self.root.after(180,self.auto_send)
+        if self.auto.get() and self.active and self.serial and self.timer is None:self.timer=self.root.after(100,self.auto_send)
     def auto_send(self):
         self.timer=None
         try:
@@ -357,5 +359,165 @@ class App:
     def close(self):
         if self.serial:self.serial.close()
         self.root.destroy()
+
+
+# S06 regression suite. Tests use the existing synthetic protocol, not real ECU maps.
+MODES=('All profiles','All decoders','RPM sweep','Sensor sweep','Switch test','DTC test','Reconnect test')
+
+def test_cases(mode, profile_index=0, table='17'):
+    def case(name,idx,t,values=None,aux=None,restart=False):
+        return dict(name=name,index=idx,table=t,values=values or {},aux=aux or {},restart=restart)
+    known_idx=next(i for i,p in enumerate(PROFILES) if p['ecmId']=='0101AE0F01')
+    if mode=='All profiles':
+        return [case('Profile '+str(i+1),i,KNOWN.get(p['ecmId'],'17'),{'RPM':1500+i*10},restart=True) for i,p in enumerate(PROFILES)]
+    if mode=='All decoders':
+        return [case('Decoder T'+t,known_idx,t,{'RPM':1500+i*200},restart=True) for i,t in enumerate(('10','11','13','16','17'))]
+    if mode=='RPM sweep':
+        return [case('RPM '+str(v),profile_index,table,{'RPM':v},restart=i==0) for i,v in enumerate((800,1500,2500,4000,6000,4000,2500,1500,800))]
+    if mode=='Sensor sweep':
+        return [case(label,profile_index,table,vals,restart=i==0) for i,(label,vals) in enumerate([
+            ('Cold',{'RPM':1200,'ECT C':20,'ECT Volt':3.5,'Battery V':12.2,'IAT C':20,'MAP raw':30}),
+            ('Warm',{'RPM':1500,'ECT C':65,'ECT Volt':1.2,'Battery V':14.2,'IAT C':30,'MAP raw':45}),
+            ('Throttle',{'RPM':3500,'TPS deg':20,'TPS Volt':1.5,'AP1 deg':20,'TP1 deg':20,'ECT C':78,'ECT Volt':.84,'IAT C':40,'MAP raw':75}),
+            ('Hot',{'RPM':1800,'ECT C':95,'ECT Volt':.4,'Battery V':14.5,'IAT C':45,'MAP raw':50})])]
+    if mode=='Switch test':
+        return [case(label,profile_index,table,aux=aux,restart=i==0) for i,(label,aux) in enumerate([
+            ('Normal',{'high':'Normal','low':'OnGear','pump':True,'fan':False}),
+            ('Side stand',{'high':'Side Stand ON'}),('Bank angle',{'high':'Bank Angle ON'}),
+            ('Starter',{'high':'Normal','low':'Starter ON'}),('Neutral',{'low':'Neutral'}),
+            ('Fan / pump',{'fan':True,'pump':False}),('Restore',{'high':'Normal','low':'OnGear','pump':True,'fan':False})])]
+    if mode=='DTC test':
+        return [case('DTC '+(codes or 'empty'),profile_index,table,aux={'dtc':codes},restart=i==0) for i,codes in enumerate(('', '7-1','8-2','7-1,8-2',''))]
+    if mode=='Reconnect test':
+        return [case('Ignition cycle '+str(i+1),profile_index,table,{'RPM':1500+i*100},restart=True) for i in range(5)]
+    raise ValueError('Unknown test mode')
+
+class LabApp(App):
+    def __init__(self,root):
+        self.testing=False; self.test_busy=False; self.test_timer=None; self.test_index=0; self.test_list=[]; self.report=[]; self.saved_auto=True; self.cancelled=False; self.awaiting=False
+        super().__init__(root)
+        self.root.geometry('1100x800')
+        self.root.title('ECUPRO | ECU Simulator S06 — validation lab')
+        nb=self.engine.master
+        self.lab=ttk.Frame(nb,padding=16); nb.add(self.lab,text='Auto Test'); self.lab.columnconfigure(0,weight=1); self.lab.rowconfigure(5,weight=1)
+        ttk.Label(self.lab,text='ECUPRO VALIDATION SUITE',style='Title.TLabel').grid(row=0,column=0,sticky='w')
+        ttk.Label(self.lab,text='USB ACK ≠ APK PASS. Confirm the dashboard manually; unobserved cases remain NOT VERIFIED.',style='Muted.TLabel',wraplength=940).grid(row=1,column=0,sticky='w',pady=(2,10))
+        bar=ttk.Frame(self.lab);bar.grid(row=2,column=0,sticky='ew')
+        self.test_mode=tk.StringVar(value='All profiles'); self.test_mode_box=ttk.Combobox(bar,textvariable=self.test_mode,state='readonly',values=MODES,width=19);self.test_mode_box.pack(side='left')
+        self.auto_advance=tk.BooleanVar(value=False);ttk.Checkbutton(bar,text='Auto advance',variable=self.auto_advance).pack(side='left',padx=10)
+        self.dwell=tk.IntVar(value=15);ttk.Label(bar,text='Observe (s)').pack(side='left');ttk.Spinbox(bar,from_=5,to=120,increment=1,textvariable=self.dwell,width=5,format='%.0f').pack(side='left',padx=5)
+        self.run_btn=ttk.Button(bar,text='Start suite',style='Accent.TButton',command=self.start_suite);self.run_btn.pack(side='left',padx=8)
+        self.stop_btn=ttk.Button(bar,text='Stop',command=self.stop_suite,state='disabled');self.stop_btn.pack(side='left')
+        self.progress=tk.DoubleVar(value=0);ttk.Progressbar(self.lab,variable=self.progress,maximum=100).grid(row=3,column=0,sticky='ew',pady=10)
+        self.test_info=tk.StringVar(value='Select a suite. Manual confirmation recommended for initial validation.')
+        ttk.Label(self.lab,textvariable=self.test_info,wraplength=960).grid(row=4,column=0,sticky='w',pady=(0,10))
+        self.results_view=ttk.Treeview(self.lab,columns=('case','id','table','rpm','usb','apk'),show='headings',height=9)
+        for col,label,w in [('case','Test',180),('id','ECM ID',125),('table','Table',60),('rpm','RPM',65),('usb','Simulator',100),('apk','APK observed',125)]:
+            self.results_view.heading(col,text=label);self.results_view.column(col,width=w,anchor='w')
+        self.results_view.grid(row=5,column=0,sticky='nsew'); sc=ttk.Scrollbar(self.lab,orient='vertical',command=self.results_view.yview);sc.grid(row=5,column=1,sticky='ns');self.results_view.configure(yscrollcommand=sc.set)
+        b=ttk.Frame(self.lab);b.grid(row=6,column=0,sticky='ew',pady=10)
+        self.verdict_buttons=[]
+        for label,v in [('APK PASS','PASS'),('APK FAIL','FAIL'),('Skip / next','NOT VERIFIED')]:
+            btn=ttk.Button(b,text=label,command=lambda v=v:self.verdict(v),state='disabled');btn.pack(side='left',padx=(0,6));self.verdict_buttons.append(btn)
+        ttk.Button(b,text='Export CSV',command=self.export_report).pack(side='right')
+        self.note=tk.StringVar(); ttk.Label(b,text='Note').pack(side='left',padx=(8,3));ttk.Entry(b,textvariable=self.note,width=22).pack(side='left',fill='x',expand=True)
+    def changed(self,*args):
+        if getattr(self,'testing',False):return
+        super().changed(*args)
+    def start_suite(self):
+        if self.testing or self.busy:return
+        if not self.serial:messagebox.showerror('Auto Test','Connect USB first');return
+        try:
+            p=self.selected(); idx=self.profile_indices[self.profile.current()]; t=self.table.get(); dwell=int(self.dwell.get())
+            if not 5<=dwell<=120:raise ValueError('Observe time must be 5–120 s')
+            self.test_list=test_cases(self.test_mode.get(),idx,t);self.run_dwell=dwell
+        except Exception as e:messagebox.showerror('Auto Test',str(e));return
+        if self.report and not messagebox.askyesno('New suite','Replace previous report? Export it first if needed.'):return
+        self.report=[]; self.results_view.delete(*self.results_view.get_children()); self.test_index=0;self.testing=True; self.cancelled=False; self.saved_auto=self.auto.get(); self.auto.set(False)
+        if self.timer is not None:self.root.after_cancel(self.timer);self.timer=None
+        self.pending=False;self.run_btn.state(['disabled']);self.stop_btn.state(['!disabled']);self.test_mode_box.state(['disabled']);self.progress.set(0)
+        self.next_case()
+    def next_case(self):
+        self.test_timer=None
+        if not self.testing or self.cancelled:self.finish_suite();return
+        if self.test_index>=len(self.test_list):self.finish_suite();return
+        c=self.test_list[self.test_index];self.awaiting=False;self.note.set('')
+        entry=PROFILES[c['index']]
+        ecm=entry['ecmId']
+        if len(ecm)!=10 or any(x not in '0123456789abcdefABCDEF' for x in ecm):
+            row=dict(case=c['name'],profile_index=entry.get('index',c['index']+1),profile=entry['profile'],ecm_id=ecm,table=c['table'],expected_rpm='',table_basis='invalid database ID',usb='NOT SENT',apk='NOT VERIFIED',note='ECM ID must contain exactly 10 hex digits; original entry retained',expected_values='',expected_aux='',frames='')
+            self.report.append(row);self.results_view.insert('','end',iid=str(self.test_index),values=self.view_row(row));self.results_view.see(str(self.test_index))
+            self.test_index+=1;self.progress.set(100*self.test_index/len(self.test_list));self.test_timer=self.root.after(50,self.next_case);return
+        for b in self.verdict_buttons:b.state(['disabled'])
+        try:
+            # Clear filter; select by database row index, preserving duplicate IDs.
+            self.search.set('');self.profile.current(c['index']);self.profile_changed();self.table.set(c['table']);self.reload()
+            # Explicit baseline for every case; no accidental inheritance of previous suite.
+            for k,v in {'high':'Normal','low':'OnGear','pump':True,'fan':False,'raw_mode':False,'raw_switch':'0','dtc':''}.items():getattr(self,k).set(v)
+            for k,v in {'O2 raw':51,'Trim raw':120}.items():self.aux[k].set(v)
+            for k,v in c['values'].items():
+                if k in self.fields:self.fields[k].set(v)
+            for k,v in c['aux'].items():getattr(self,k).set(v)
+            ident,frames=self.snapshot();p=self.selected();rpm=int.from_bytes(frames[1][4:6],'big')
+            row=dict(case=c['name'],profile_index=p.get('index',c['index']+1),profile=p['profile'],ecm_id=ident[0],table=c['table'],expected_rpm=rpm,table_basis='verified T17' if KNOWN.get(ident[0])==c['table'] else 'synthetic / unverified',usb='PENDING',apk='NOT VERIFIED',note='',expected_values=json.dumps({k:w.get() for k,w in self.fields.items()},ensure_ascii=False),expected_aux=json.dumps(c['aux'],ensure_ascii=False),frames=';'.join(f.hex().upper() for f in frames))
+            self.report.append(row);self.results_view.insert('','end',iid=str(self.test_index),values=self.view_row(row));self.results_view.see(str(self.test_index))
+            self.test_info.set(f"{self.test_index+1}/{len(self.test_list)} • {c['name']} • {p['profile']} • T{c['table']} — sending. Restart cases include 12 s ignition OFF.")
+            # Force transmission even if identical payload; do not confuse cached data with ACK.
+            self.last_payload=None;self.test_busy=True
+            super().apply(c['restart'] or self.active!=ident,quiet=True)
+            if not self.busy:raise RuntimeError(self.status.get())
+        except Exception as e:
+            self.test_busy=False
+            if len(self.report)>self.test_index:
+                self.report[-1]['usb']='FAIL';self.report[-1]['note']=str(e);self.refresh_row()
+            self.append('TEST ERROR: '+str(e));self.cancelled=True;self.finish_suite()
+    def poll(self):
+        # Base poll handles serial worker and UI; check completion on the next Tk tick.
+        super().poll()
+        if self.testing and self.test_busy and not self.busy:
+            self.test_busy=False
+            row=self.report[-1]; row['usb']='ACK' if self.active is not None and self.last_payload is not None else 'FAIL'
+            self.refresh_row()
+            if self.cancelled or row['usb']=='FAIL':self.finish_suite();return
+            self.awaiting=True
+            for b in self.verdict_buttons:b.state(['!disabled'])
+            self.test_info.set(f"{self.test_index+1}/{len(self.test_list)} • {row['profile']} • T{row['table']} • RPM {row['expected_rpm']} • Check APK profile/parameters. Press START LIVE after restart; for DTC open DTC panel.")
+            if self.auto_advance.get():self.test_timer=self.root.after(self.run_dwell*1000,lambda:self.verdict('NOT VERIFIED'))
+    def view_row(self,r):return (r['case'],r['ecm_id'],r['table'],r['expected_rpm'],r['usb'],r['apk'])
+    def refresh_row(self):
+        self.results_view.item(str(self.test_index),values=self.view_row(self.report[-1]))
+    def verdict(self,value):
+        if not self.testing or not self.awaiting:return
+        self.awaiting=False
+        if self.test_timer is not None:self.root.after_cancel(self.test_timer);self.test_timer=None
+        for b in self.verdict_buttons:b.state(['disabled'])
+        self.report[-1]['apk']=value;self.report[-1]['note']=self.note.get();self.refresh_row();self.test_index+=1;self.progress.set(100*self.test_index/len(self.test_list));self.next_case()
+    def stop_suite(self):
+        self.cancelled=True
+        if self.test_timer is not None:self.root.after_cancel(self.test_timer);self.test_timer=None
+        if not self.busy:self.finish_suite()
+        else:self.test_info.set('Stopping after current USB transaction; ignition will finish its cycle.')
+    def finish_suite(self):
+        if self.test_timer is not None:self.root.after_cancel(self.test_timer);self.test_timer=None
+        self.testing=False;self.awaiting=False;self.test_busy=False;self.auto.set(self.saved_auto)
+        self.run_btn.state(['!disabled']);self.stop_btn.state(['disabled']);self.test_mode_box.state(['!disabled'])
+        for b in self.verdict_buttons:b.state(['disabled'])
+        ack=sum(r['usb']=='ACK' for r in self.report);ok=sum(r['apk']=='PASS' for r in self.report);bad=sum(r['apk']=='FAIL' for r in self.report);unknown=sum(r['apk']=='NOT VERIFIED' for r in self.report)
+        self.test_info.set(f"{'Stopped' if self.cancelled else 'Suite ended'} • {len(self.report)}/{len(self.test_list)} cases • USB ACK {ack} • APK PASS {ok} / FAIL {bad} / NOT VERIFIED {unknown}")
+    def export_report(self):
+        if not self.report:messagebox.showinfo('Report','No test results yet');return
+        path=filedialog.asksaveasfilename(defaultextension='.csv',filetypes=[('CSV','*.csv')],initialfile='ecupro_validation_s05.csv')
+        if path:
+            with open(path,'w',encoding='utf-8-sig',newline='') as f:
+                writer=csv.DictWriter(f,fieldnames=list(self.report[0]));writer.writeheader();writer.writerows(self.report)
+            self.append('Report exported: '+path)
+    def apply(self,reset,quiet=False):
+        if self.testing:return
+        super().apply(reset,quiet)
+    def connect(self):
+        if self.testing:return
+        super().connect()
+
 if __name__=='__main__':
-    root=tk.Tk(); App(root); root.mainloop()
+    from production import ProductionPanel
+    root=tk.Tk(); app=LabApp(root); app.production=ProductionPanel(app); root.mainloop()

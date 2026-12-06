@@ -1,10 +1,14 @@
 [
     {
-        "merged": "com.ecupro.diag.app-debug-5:/layout_item_parameter.xml.flat",
-        "source": "com.ecupro.diag.app-main-7:/layout/item_parameter.xml"
+        "merged": "/home/rnd/.gradle/daemon/8.9/com.ecupro.diag.app-debug-5:/layout_activity_main.xml.flat",
+        "source": "/home/rnd/.gradle/daemon/8.9/com.ecupro.diag.app-main-7:/layout/activity_main.xml"
     },
     {
         "merged": "com.ecupro.diag.app-debug-5:/layout_activity_main.xml.flat",
         "source": "com.ecupro.diag.app-main-7:/layout/activity_main.xml"
+    },
+    {
+        "merged": "/home/rnd/.gradle/daemon/8.9/com.ecupro.diag.app-debug-5:/layout_item_parameter.xml.flat",
+        "source": "/home/rnd/.gradle/daemon/8.9/com.ecupro.diag.app-main-7:/layout/item_parameter.xml"
     }
 ]

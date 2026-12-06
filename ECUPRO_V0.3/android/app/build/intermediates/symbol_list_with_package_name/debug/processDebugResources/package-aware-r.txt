@@ -1,4 +1,5 @@
 com.ecupro.diag
+id app_version
 id dtc
 id footer
 id header

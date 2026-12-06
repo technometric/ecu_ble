@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">library</string>
-    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar"><item name="android:fontFamily">sans</item><item name="android:windowLightStatusBar">false</item><item name="android:statusBarColor">#20254E</item><item name="android:navigationBarColor">#20254E</item><item name="android:colorAccent">#51469B</item><item name="android:windowActionModeOverlay">true</item></style>
-</resources>

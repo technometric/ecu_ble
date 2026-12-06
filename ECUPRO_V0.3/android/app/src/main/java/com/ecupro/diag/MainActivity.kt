@@ -78,6 +78,9 @@ class MainActivity : Activity() {
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_main)
+        @Suppress("DEPRECATION")
+        val appVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+        findViewById<TextView>(R.id.app_version).text = "v$appVersion"
         status=findViewById(R.id.status);profile=findViewById(R.id.profile);footer=findViewById(R.id.footer);start=findViewById(R.id.live);dtc=findViewById(R.id.dtc);printButton=findViewById(R.id.print_receipt)
         printers=ReceiptPrinter(this)
         highlights=findViewById(R.id.highlights);parameters=findViewById(R.id.parameters)
@@ -87,7 +90,7 @@ class MainActivity : Activity() {
         val arr=JSONArray(assets.open("ecu_profiles.json").bufferedReader().use{it.readText()})
         for(i in 0 until arr.length()){val row=arr.getJSONObject(i);profiles.getOrPut(row.getString("ecmId")){mutableListOf()}.add(row.getString("profile"))}
         resetCells()
-        footer.text="ECUPRO V0.5.3 • Read only"
+        footer.text="ECUPRO v$appVersion • Read only"
         start.setOnClickListener {
             if(live){send("HENTI");live=false;start.text="Start Live";status.text="Live berhenti • nilai terakhir";footer.text="HOLD • bukan data realtime"}
             else {if(send("LIVE")){live=true;start.text="Stop Live";lastFrame=SystemClock.elapsedRealtime();status.text="Menunggu live data…"}}

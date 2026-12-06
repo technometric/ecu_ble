@@ -236,4 +236,13 @@
  .pio/libdeps/esp32c3_usb/NimBLE-Arduino/src/NimBLE2904.h \
  .pio/libdeps/esp32c3_usb/NimBLE-Arduino/src/NimBLEAdvertising.h \
  .pio/libdeps/esp32c3_usb/NimBLE-Arduino/src/NimBLEAdvertisementData.h \
- .pio/libdeps/esp32c3_usb/NimBLE-Arduino/src/NimBLEConnInfo.h
+ .pio/libdeps/esp32c3_usb/NimBLE-Arduino/src/NimBLEConnInfo.h \
+ include/activation.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/libraries/Preferences/src/Preferences.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/mbedtls/include/mbedtls/md.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/port/include/mbedtls/esp_config.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/mbedtls/include/mbedtls/config.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/mbedtls/include/mbedtls/check_config.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/port/include/esp_mem.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/mbedtls/include/mbedtls/platform_util.h \
+ include/activation_key.h

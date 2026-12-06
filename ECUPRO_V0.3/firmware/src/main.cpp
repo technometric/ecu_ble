@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include "activation.h"
 
 // R05-C3: same protocol as R05; board-specific pins from PlatformIO.
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
@@ -324,7 +325,9 @@ void handle(String s) {
 }
 void setup() {
     Serial.begin(115200); delay(300);
-    Serial.println("R05-C3C boot: starting NimBLE");
+    activation::begin();
+    if(!activation::unlocked) return;
+    Serial.println("R06-C3C boot: starting NimBLE");
     commands=xQueueCreate(8,sizeof(Command));
     if(!commands) { Serial.println("[BLE QUEUE ALLOC FAIL]"); while(true) delay(1000); }
     NimBLEDevice::init("ECUPRO-DEV"); NimBLEDevice::setMTU(247);
@@ -340,17 +343,14 @@ void setup() {
     adv->addServiceUUID(svc->getUUID()); adv->enableScanResponse(false);
     const bool advOK=adv->start();
     Serial.printf("[BLE ADV] %s UUID=%s\n",advOK?"OK":"FAIL",serviceId);
-    Serial.println("ECUPRO FW R05-C3C read-only bench; waiting for AUTO / INIT");
+    Serial.println("ECUPRO FW R06-C3C read-only bench; waiting for AUTO / INIT");
     Serial.printf("KLINE UART1 TX=%d RX=%d baud=%d\n", KLINE_TX, KLINE_RX, KLINE_BAUD);
 }
 void loop() {
-    static String input;
+    activation::poll(handle);
+    if(!activation::unlocked) { delay(10); return; }
     static unsigned long lastBleLog=0;
     if(millis()-lastBleLog>=5000) { lastBleLog=millis(); Serial.printf("BLE STATE: %s\n", connected ? "SUBSCRIBED" : linked ? "LINKED" : "WAITING"); }
-    while(Serial.available()) {
-        char c=Serial.read(); if(c=='\n'||c=='\r') { if(input.length()) { handle(input); input=""; } }
-        else if(input.length()<23) input+=c;
-    }
     if(restartAdvertising.exchange(false)) { pollTable=0; ready=false; supported.clear(); ecmIdentified=false; primaryFailures=0; xQueueReset(commands); NimBLEDevice::startAdvertising(); }
     if(stopOnUnsubscribe.exchange(false)) { pollTable=0; healthDue=millis()+2000; }
     Command c; while(!restartAdvertising.load() && connected.load() && xQueueReceive(commands,&c,0)==pdTRUE) handle(String(c.text));
