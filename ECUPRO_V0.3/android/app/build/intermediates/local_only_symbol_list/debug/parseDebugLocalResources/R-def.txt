@@ -1,7 +1,13 @@
 R_DEF: Internal format may change without notice
 local
+drawable bg_primary
+drawable bg_secondary
+drawable bg_update
+drawable ic_update
 id app_version
+id check_update
 id dtc
+id ecm_id
 id footer
 id header
 id highlights

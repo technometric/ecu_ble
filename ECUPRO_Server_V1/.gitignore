@@ -1,0 +1,4 @@
+data/
+.env
+*.pem
+node_modules/

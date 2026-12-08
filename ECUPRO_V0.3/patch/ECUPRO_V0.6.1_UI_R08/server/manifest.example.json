@@ -1,0 +1,1 @@
+{"apk":{"version":"0.6.2","versionCode":62,"url":"apk/ecupro-v0.6.2.apk","sha256":"REPLACE","changelog":"Diagnostic improvements"},"firmware":{"version":"0.9.0","board":"ECUPRO-C3","url":"firmware/firmware.bin","sha256":"REPLACE","minApkVersionCode":62,"changelog":"OTA candidate"}}

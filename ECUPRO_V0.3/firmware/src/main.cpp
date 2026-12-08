@@ -56,6 +56,7 @@ uint8_t primaryFailures = 0;
 unsigned long healthDue = 0;
 std::vector<uint8_t> supported;
 bool ecmIdentified = false;
+std::vector<uint8_t> currentEcmId;
 unsigned long idDue = 0;
 // ECUPRO uses one complete binary frame or ASCII status per notification.
 // Do not use FlashPro's JSON line framing or split binary packets.
@@ -251,7 +252,7 @@ void readEcmId() {
     const uint8_t p[]={0x72,0x05,0x71,0x00,0x18};
     auto r=exchange(p,sizeof(p),0x02,0x71,0x00);
     auto id=idNotification(r);
-    ecmIdentified=!id.empty(); idDue=millis()+5000;
+    currentEcmId=id; ecmIdentified=!id.empty(); idDue=millis()+5000;
     if(ecmIdentified) { dump("R05 ECM_ID_AB",id); publishFrame(id); }
     else Serial.println("R05 ECM_ID_UNVERIFIED (expect 15-byte Table 00)");
 }
@@ -288,8 +289,44 @@ void readDtc() {
     healthDue=millis()+2000;
     status(String("!DTC_END:")+String(ok));
 }
+// R07 experimental service 60. No retry of a state-changing command.
+void service60(uint8_t sub) {
+    pollTable=0; healthDue=millis()+2000;
+    const auto handleAtStart=connHandle.load();
+    auto active=[&](){return connected.load() && !restartAdvertising.load() && !stopOnUnsubscribe.load() && connHandle.load()==handleAtStart;};
+    if(!ready || !ecmIdentified || currentEcmId.empty() || supported.empty() || !active()) { status("!S60:NOT_READY"); return; }
+    // Reuse active session, verify identity and fresh engine RPM before write.
+    const uint8_t idReq[]={0x72,5,0x71,0,0x18};
+    auto id=idNotification(exchange(idReq,5,2,0x71,0));
+    if(id.empty() || id!=currentEcmId || !active()) { status("!S60:SESSION"); return; }
+    const uint8_t t=supported[0];
+    uint8_t rpmReq[]={0x72,5,0x71,t,0}; rpmReq[4]=uint8_t(0-sum(rpmReq,4));
+    auto r=exchange(rpmReq,5,2,0x71,t);
+    if(!usableTable(t,r) || !active()) { status("!S60:SESSION"); return; }
+    if(r[4]!=0 || r[5]!=0) { status("!S60:ENGINE_ON"); return; }
+    // Read-only DTC probe, matching FlashPro's active-session approach.
+    bool probe=false;
+    for(uint8_t svc: {0x74,0x73}) {
+        if(!active()) return;
+        uint8_t q[]={0x72,5,svc,1,0}; q[4]=uint8_t(0-sum(q,4));
+        auto page=exchange(q,5,2,svc,1);
+        if(valid(page)&&page.size()==12&&page[4]==0) { probe=true; break; }
+    }
+    if(!probe || !active()) { status("!S60:SESSION"); return; }
+    status("!S60:WORKING");
+    if(!active()) return;
+    uint8_t req[]={0x72,5,0x60,sub,0}; req[4]=uint8_t(0-sum(req,4));
+    auto ack=exchange(req,5,2,0x60);
+    if(!active()) return;
+    if(ack.size()!=5 || !valid(ack) || (ack[3]!=0 && ack[3]!=1)) { status("!S60:NO_ACK"); return; }
+    status("!S60:ACK");
+    delay(80);
+    if(active()) readDtc();
+    healthDue=millis()+2000;
+}
 void handle(String s) {
     s.trim(); s.toUpperCase();
+    if(s=="FW?") { status("!FW:0.8.0"); return; }
     if(s=="TRACEON" || s=="TRACEOFF") {
         traceLive=(s=="TRACEON"); Serial.println(traceLive?"R05 TRACE ON":"R05 TRACE OFF"); return;
     }
@@ -312,6 +349,7 @@ void handle(String s) {
         return;
     }
     if(s=="DTC") { readDtc(); return; }
+    if(s=="CLEAR_DTC" || s=="RESET_ECM") { service60(s=="CLEAR_DTC"?0x01:0x03); return; }
     bool live=s.startsWith("LIVE"); bool single=s.startsWith("T");
     if((live&&s.length()==6)||(single&&s.length()==3)) {
         String hex=s.substring(live?4:1); char *end=nullptr;
@@ -327,7 +365,7 @@ void setup() {
     Serial.begin(115200); delay(300);
     activation::begin();
     if(!activation::unlocked) return;
-    Serial.println("R06-C3C boot: starting NimBLE");
+    Serial.println("R08-C3C boot: starting NimBLE");
     commands=xQueueCreate(8,sizeof(Command));
     if(!commands) { Serial.println("[BLE QUEUE ALLOC FAIL]"); while(true) delay(1000); }
     NimBLEDevice::init("ECUPRO-DEV"); NimBLEDevice::setMTU(247);
@@ -343,7 +381,7 @@ void setup() {
     adv->addServiceUUID(svc->getUUID()); adv->enableScanResponse(false);
     const bool advOK=adv->start();
     Serial.printf("[BLE ADV] %s UUID=%s\n",advOK?"OK":"FAIL",serviceId);
-    Serial.println("ECUPRO FW R06-C3C read-only bench; waiting for AUTO / INIT");
+    Serial.println("ECUPRO FW R08-C3C experimental service60 bench; waiting for AUTO / INIT");
     Serial.printf("KLINE UART1 TX=%d RX=%d baud=%d\n", KLINE_TX, KLINE_RX, KLINE_BAUD);
 }
 void loop() {

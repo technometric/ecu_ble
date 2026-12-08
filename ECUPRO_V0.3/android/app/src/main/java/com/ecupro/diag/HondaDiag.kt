@@ -54,8 +54,8 @@ object HondaDiag {
                 // Preserve raw values rather than guessing switch polarity/meaning.
                 // Mirrors original APK nibble comparisons; verify polarity on physical ECU.
                 flags["bas"]=if((u(4) shr 4)==1) "ON" else "OFF"
-                flags["ssw"]=if((u(4) shr 4)==2) "ON" else "OFF"
-                flags["starter"]=if((u(4) and 15)==2) "ON" else "OFF"
+                flags["starter"]=if((u(4) shr 4)==2) "ON" else "OFF"
+                flags["ssw"]=if((u(4) and 15)==2) "ON" else "OFF"
                 when(u(4) and 15) { 1 -> flags["gear"]="Netral"; 0 -> flags["gear"]="OnGear" }
                 flags["pump"]=if((u(8) and 15) in listOf(1,5)) "ON" else "OFF"
                 flags["fan"]=if((u(9) and 15)==1) "ON" else "OFF"

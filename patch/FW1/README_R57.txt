@@ -1,5 +1,0 @@
-FLASHPRO R57 - IMMO APK response contract (fail-closed)
-Base: R56. Replace only FLASHPRO/src/main.cpp. No changes to keys, security configuration, upload scripts or APK.
-The APK sends Immo_read, Immo_read_auto, Immo_read with model_idx, and Immo_reset. processCommand already normalizes incoming command case. Exact response names are Immo_read_result and Immo_reset_result.
-R57 moves the existing unsupported replies to the start of fpDispatchCommand, before conflicting-session guards. This prevents generic errors and avoids touching Yamaha/OBD2 session state for these three commands. Adds attempted=false to read response. No physical IMMO protocol, credential reading, renewal, or security bypass is implemented; all return ok=false, supported=false, ack=false, attempted=false. Empty ID/data remain empty. No success or progress fabricated.
-Validation: static source assertions only; APK UI error rendering, full PlatformIO compilation and physical test not performed. Earlier R56 limitations still apply. Other Smart Key/SCU commands are outside this change.
