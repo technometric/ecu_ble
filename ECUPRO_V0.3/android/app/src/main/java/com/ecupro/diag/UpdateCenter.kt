@@ -21,7 +21,7 @@ import java.io.File
 
 // Replace URL and provision update_public.der before enabling distribution.
 class UpdateCenter(private val a:Activity, private val fw:()->String) {
-    companion object { const val BASE_URL="https://update.example.invalid/" }
+    companion object { const val BASE_URL = "https://ecu.gardik.my.id/" }
     private var checking=false
     private fun dp(v:Int)=(v*a.resources.displayMetrics.density+.5f).toInt()
     private fun text(s:String,size:Float=15f,color:Int=0xff292442.toInt())=TextView(a).apply{text=s;textSize=size;setTextColor(color);setPadding(0,dp(5),0,dp(5))}
