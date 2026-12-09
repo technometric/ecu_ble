@@ -19,9 +19,9 @@ import java.security.spec.X509EncodedKeySpec
 import android.util.Base64
 import java.io.File
 
-// Replace URL and provision update_public.der before enabling distribution.
+// ECUPRO V0.6.1 Update Permission Fix. Use the server's update_public.der in assets.
 class UpdateCenter(private val a:Activity, private val fw:()->String) {
-    companion object { const val BASE_URL = "https://ecu.gardik.my.id/" }
+    companion object { const val BASE_URL="https://ecu.gardik.my.id/" }
     private var checking=false
     private fun dp(v:Int)=(v*a.resources.displayMetrics.density+.5f).toInt()
     private fun text(s:String,size:Float=15f,color:Int=0xff292442.toInt())=TextView(a).apply{text=s;textSize=size;setTextColor(color);setPadding(0,dp(5),0,dp(5))}
@@ -45,6 +45,7 @@ class UpdateCenter(private val a:Activity, private val fw:()->String) {
     private fun newer(remote:String,local:String):Boolean {val r=remote.removePrefix("v").split('.').map{it.toIntOrNull()?:return false};val l=local.removePrefix("v").split('.').map{it.toIntOrNull()?:return false};for(i in 0 until maxOf(r.size,l.size)){val d=r.getOrElse(i){0}.compareTo(l.getOrElse(i){0});if(d!=0)return d>0};return false}
     fun check(){
         if(checking)return
+        if(a.packageManager.checkPermission(android.Manifest.permission.INTERNET,a.packageName)!=android.content.pm.PackageManager.PERMISSION_GRANTED){show("Update check failed","INTERNET permission belum terpasang. Perbarui AndroidManifest.xml, build dan install ulang APK.");return}
         if(BASE_URL.contains("example.invalid")){show("Update Center","Alamat server ECUPRO belum dikonfigurasi.");return}
         checking=true
         val loading=AlertDialog.Builder(a).setTitle("Checking updates…").setView(ProgressBar(a)).setCancelable(false).show()
