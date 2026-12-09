@@ -83,6 +83,10 @@ INJECTED from /home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/androi
 		INJECTED from /home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml
 	android:label
 		ADDED from /home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:12:18-40
+	android:roundIcon
+		ADDED from /home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:12:101-146
+	android:icon
+		ADDED from /home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:12:147-187
 	android:allowBackup
 		ADDED from /home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:12:73-100
 	android:theme

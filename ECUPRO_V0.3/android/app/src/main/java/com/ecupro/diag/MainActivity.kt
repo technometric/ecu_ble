@@ -35,6 +35,22 @@ class MainActivity : Activity() {
     private var fwVersion="--"
     private lateinit var appVersion:String
     private lateinit var updates:UpdateCenter
+    private var initialized=false
+    private var activityStarted=false
+    private val bootHandler=Handler(Looper.getMainLooper())
+    private val updatePoll=object:Runnable {
+        override fun run(){
+            if(!activityStarted||!initialized)return
+            updates.refresh()
+            handler.postDelayed(this,300_000L)
+        }
+    }
+    private fun renderUpdateBadge(count:Int){
+        val badge=findViewById<TextView>(R.id.update_badge)
+        badge.text=count.toString();badge.visibility=if(count>0)View.VISIBLE else View.GONE
+        findViewById<View>(R.id.check_update).contentDescription=if(count>0)"Check updates: $count available" else "Check updates"
+    }
+    private fun canOfferUpdate()=activityStarted && initialized && !live && !dtcReading && serviceOp==null && dtcDialog?.isShowing!=true
     private fun renderVersion(){findViewById<TextView>(R.id.app_version).text="v$appVersion - FW $fwVersion"}
     private fun renderProfile(){val parts=profileName.split("\nECM ID: ",limit=2);profile.text=parts[0];findViewById<TextView>(R.id.ecm_id).text="ECM ID: "+parts.getOrElse(1){"—"}}
     private var lastFrame=0L
@@ -93,20 +109,51 @@ class MainActivity : Activity() {
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        setContentView(R.layout.activity_main)
         @Suppress("DEPRECATION")
         appVersion = packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+        setContentView(R.layout.ecupro_splash)
+        findViewById<ImageView>(R.id.splash_logo).setImageDrawable(applicationInfo.loadIcon(packageManager))
+        findViewById<TextView>(R.id.splash_version).text="v$appVersion"
+        val began=SystemClock.elapsedRealtime()
+        Thread {
+            try {
+                val arr=JSONArray(assets.open("ecu_profiles.json").bufferedReader().use{it.readText()})
+                val loaded=mutableMapOf<String,MutableList<String>>()
+                for(i in 0 until arr.length()){
+                    val row=arr.getJSONObject(i)
+                    loaded.getOrPut(row.getString("ecmId")){mutableListOf()}.add(row.getString("profile"))
+                }
+                require(loaded.isNotEmpty()){ "Database ECU kosong" }
+                bootHandler.post {
+                    if(isFinishing||isDestroyed)return@post
+                    findViewById<TextView>(R.id.splash_status).text="Menyiapkan dashboard…"
+                    bootHandler.postDelayed({
+                        if(!isFinishing&&!isDestroyed){profiles.putAll(loaded);initDashboard()}
+                    },(650L-(SystemClock.elapsedRealtime()-began)).coerceAtLeast(0L))
+                }
+            } catch(e:Exception){
+                bootHandler.post {
+                    if(!isFinishing&&!isDestroyed){
+                        findViewById<ProgressBar>(R.id.splash_progress).visibility=View.GONE
+                        findViewById<TextView>(R.id.splash_status).text="Database ECU gagal dimuat"
+                        AlertDialog.Builder(this).setTitle("Startup failed").setMessage(e.message?:"Database tidak valid").setCancelable(false).setPositiveButton("CLOSE"){_,_->finish()}.show()
+                    }
+                }
+            }
+        }.start()
+    }
+    private fun initDashboard(){
+        setContentView(R.layout.activity_main)
         renderVersion()
         status=findViewById(R.id.status);profile=findViewById(R.id.profile);footer=findViewById(R.id.footer);start=findViewById(R.id.live);dtc=findViewById(R.id.dtc);printButton=findViewById(R.id.print_receipt)
         printers=ReceiptPrinter(this)
-        updates=UpdateCenter(this){fwVersion}
-        findViewById<View>(R.id.check_update).setOnClickListener{if(live||dtcReading||serviceOp!=null) Toast.makeText(this,"Stop diagnostic terlebih dahulu",Toast.LENGTH_SHORT).show() else updates.check()}
+        updates=UpdateCenter(this,{fwVersion},{renderUpdateBadge(it)},{canOfferUpdate()})
+        renderUpdateBadge(0)
+        findViewById<View>(R.id.check_update).setOnClickListener{if(!canOfferUpdate()) Toast.makeText(this,"Stop diagnostic terlebih dahulu",Toast.LENGTH_SHORT).show() else updates.check()}
         highlights=findViewById(R.id.highlights);parameters=findViewById(R.id.parameters)
         findViewById<View>(R.id.header).background=rounded("#20254E",12)
         if(Build.VERSION.SDK_INT>=35) findViewById<View>(R.id.root).setOnApplyWindowInsetsListener { v,insets ->
             val x=insets.getInsets(android.view.WindowInsets.Type.systemBars());v.setPadding(dp(8)+x.left,dp(8)+x.top,dp(8)+x.right,dp(8)+x.bottom);insets }
-        val arr=JSONArray(assets.open("ecu_profiles.json").bufferedReader().use{it.readText()})
-        for(i in 0 until arr.length()){val row=arr.getJSONObject(i);profiles.getOrPut(row.getString("ecmId")){mutableListOf()}.add(row.getString("profile"))}
         resetCells()
         footer.text="ECUPRO v$appVersion • Diagnostic / Service beta"
         start.setOnClickListener {
@@ -115,10 +162,13 @@ class MainActivity : Activity() {
         }
         dtc.setOnClickListener { showDtc() }
         printButton.setOnClickListener { showPrint() }
+        initialized=true
+        if(activityStarted)startDashboard()
     }
-    override fun onDestroy(){printers.close();super.onDestroy()}
-    override fun onStart(){super.onStart();running=true;nextScanAt=0;scanAttempts=0;handler.removeCallbacks(watchdog);handler.post(watchdog);checkPermissions()}
-    override fun onStop(){running=false;serviceGeneration++;serviceOp=null;serviceDialog?.dismiss();serviceDialog=null;handler.removeCallbacksAndMessages(null);stopScan();if(gatt!=null && allowed()){if(live && !busy) writer?.let{it.value="HENTI".toByteArray();gatt?.writeCharacteristic(it)};gatt?.disconnect()};closeConnection();super.onStop()}
+    override fun onDestroy(){bootHandler.removeCallbacksAndMessages(null);if(::updates.isInitialized)updates.dispose();if(::printers.isInitialized)printers.close();super.onDestroy()}
+    private fun startDashboard(){running=true;nextScanAt=0;scanAttempts=0;handler.removeCallbacks(watchdog);handler.post(watchdog);handler.removeCallbacks(updatePoll);handler.post(updatePoll);checkPermissions()}
+    override fun onStart(){super.onStart();activityStarted=true;if(initialized)startDashboard()}
+    override fun onStop(){activityStarted=false;if(!initialized){super.onStop();return};updates.backgrounded();running=false;serviceGeneration++;serviceOp=null;serviceDialog?.dismiss();serviceDialog=null;handler.removeCallbacksAndMessages(null);stopScan();if(gatt!=null && allowed()){if(live && !busy) writer?.let{it.value="HENTI".toByteArray();gatt?.writeCharacteristic(it)};gatt?.disconnect()};closeConnection();super.onStop()}
     private fun allowed()=permissions().all{checkSelfPermission(it)==PackageManager.PERMISSION_GRANTED}
     private fun permissions()=if(Build.VERSION.SDK_INT>=31) arrayOf(Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
     private fun checkPermissions(){if(!allowed())requestPermissions(permissions(),10) else beginScan()}
@@ -221,7 +271,7 @@ class MainActivity : Activity() {
         footer.text="AUTO • ulang dalam 2,5 detik"
         autoRetry.failed(SystemClock.elapsedRealtime())
     }
-    private fun closeConnection(){fwVersion="--";renderVersion();findViewById<TextView>(R.id.ecm_id).text="ECM ID: —";if(serviceOp!=null)finishService(false,"Koneksi terputus; hasil operasi tidak diketahui.");printButton.isEnabled=false;codes.clear();dtcSeen=false;dtcReading=false;dtcSession++;try{gatt?.close()}catch(_:Exception){};gatt=null;writer=null;gattReady=false;gattStage="IDLE";autoRetry.cancel();autoAttempts=0;writes.clear();busy=false;writeStarted=0;ready=false;live=false;start.isEnabled=false;start.text="Start Live";dtc.isEnabled=false;primary=null;profileName="ECM ID belum terverifikasi";dtcDialog?.dismiss()}
+    private fun closeConnection(){fwVersion="--";renderVersion();if(::updates.isInitialized)updates.firmwareChanged();findViewById<TextView>(R.id.ecm_id).text="ECM ID: —";if(serviceOp!=null)finishService(false,"Koneksi terputus; hasil operasi tidak diketahui.");printButton.isEnabled=false;codes.clear();dtcSeen=false;dtcReading=false;dtcSession++;try{gatt?.close()}catch(_:Exception){};gatt=null;writer=null;gattReady=false;gattStage="IDLE";autoRetry.cancel();autoAttempts=0;writes.clear();busy=false;writeStarted=0;ready=false;live=false;start.isEnabled=false;start.text="Start Live";dtc.isEnabled=false;primary=null;profileName="ECM ID belum terverifikasi";dtcDialog?.dismiss()}
     private fun send(command:String):Boolean{if(!gattReady||writer==null||gatt==null||!allowed())return false;writes.addLast(command);flushWrites();return gatt!=null}
     private fun flushWrites(){if(busy||writes.isEmpty())return;val g=gatt?:return;val w=writer?:return;w.writeType=BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;val command=writes.removeFirst();android.util.Log.d("ECUPRO_TX",command);w.value=command.toByteArray(Charsets.US_ASCII);busy=true;writeStarted=SystemClock.elapsedRealtime();if(!g.writeCharacteristic(w)){busy=false;writes.clear();fail(g,"Pengiriman perintah gagal")}}
     private fun resetCells(){printButton.isEnabled=false;codes.clear();dtcSeen=false;dtcReading=false;dtcSession++;cells.clear();highlights.removeAllViews();parameters.removeAllViews();high.forEach{cell(it,true).text="—"}}
@@ -237,7 +287,7 @@ class MainActivity : Activity() {
     private fun receive(b:ByteArray){if(b.isEmpty())return;android.util.Log.d("ECUPRO_RX",b.joinToString(" "){"%02X".format(it.toInt() and 255)})
         if(b[0]==33.toByte()) {
             val msg=b.toString(Charsets.US_ASCII)
-            if(msg.startsWith("!FW:")){fwVersion="v"+msg.substringAfter(":");renderVersion();return}
+            if(msg.startsWith("!FW:")){fwVersion="v"+msg.substringAfter(":").trim().removePrefix("v");renderVersion();updates.firmwareChanged();return}
             if(msg.startsWith("!S60:")) {
                 if(serviceOp==null)return
                 when(msg.substringAfter(":")) {

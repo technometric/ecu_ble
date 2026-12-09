@@ -1,8 +1,8 @@
 1<?xml version="1.0" encoding="utf-8"?>
 2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
 3    package="com.ecupro.diag"
-4    android:versionCode="61"
-5    android:versionName="0.6.1" >
+4    android:versionCode="62"
+5    android:versionName="0.6.2" >
 6
 7    <uses-sdk
 8        android:minSdkVersion="23"
@@ -66,39 +66,43 @@
 38-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:12:73-100
 39        android:debuggable="true"
 40        android:extractNativeLibs="false"
-41        android:label="ECUPRO"
-41-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:12:18-40
-42        android:theme="@style/AppTheme" >
-42-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:12:41-72
-43        <activity
-43-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:13:9-15:20
-44            android:name="com.ecupro.diag.MainActivity"
-44-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:13:19-47
-45            android:exported="true"
-45-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:13:48-71
-46            android:screenOrientation="portrait" >
-46-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:13:72-108
-47            <intent-filter>
-47-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:14:13-154
-48                <action android:name="android.intent.action.MAIN" />
-48-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:14:28-79
-48-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:14:36-77
-49
-50                <category android:name="android.intent.category.LAUNCHER" />
-50-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:14:79-138
-50-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:14:89-136
-51            </intent-filter>
-52        </activity>
-53
-54        <provider
-55            android:name="com.ecupro.diag.UpdateFileProvider"
-55-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:16:19-68
-56            android:authorities="com.ecupro.diag.updates"
-56-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:16:69-115
-57            android:exported="false"
-57-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:16:116-140
-58            android:grantUriPermissions="true" />
-58-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:16:141-175
-59    </application>
-60
-61</manifest>
+41        android:icon="@drawable/ic_ecupro_brand"
+41-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:12:147-187
+42        android:label="ECUPRO"
+42-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:12:18-40
+43        android:roundIcon="@drawable/ic_ecupro_brand"
+43-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:12:101-146
+44        android:theme="@style/AppTheme" >
+44-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:12:41-72
+45        <activity
+45-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:13:9-15:20
+46            android:name="com.ecupro.diag.MainActivity"
+46-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:13:19-47
+47            android:exported="true"
+47-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:13:48-71
+48            android:screenOrientation="portrait" >
+48-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:13:72-108
+49            <intent-filter>
+49-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:14:13-154
+50                <action android:name="android.intent.action.MAIN" />
+50-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:14:28-79
+50-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:14:36-77
+51
+52                <category android:name="android.intent.category.LAUNCHER" />
+52-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:14:79-138
+52-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:14:89-136
+53            </intent-filter>
+54        </activity>
+55
+56        <provider
+57            android:name="com.ecupro.diag.UpdateFileProvider"
+57-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:16:19-68
+58            android:authorities="com.ecupro.diag.updates"
+58-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:16:69-115
+59            android:exported="false"
+59-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:16:116-140
+60            android:grantUriPermissions="true" />
+60-->/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/AndroidManifest.xml:16:141-175
+61    </application>
+62
+63</manifest>

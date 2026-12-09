@@ -19,14 +19,30 @@ import java.security.spec.X509EncodedKeySpec
 import android.util.Base64
 import java.io.File
 
-// ECUPRO V0.6.1 Update Permission Fix. Use the server's update_public.der in assets.
-class UpdateCenter(private val a:Activity, private val fw:()->String) {
+// ECUPRO V0.6.2 verified update notifications. Use the server's update_public.der in assets.
+class UpdateCenter(private val a:Activity, private val fw:()->String,
+    private val badge:(Int)->Unit, private val canOffer:()->Boolean) {
     companion object { const val BASE_URL="https://ecu.gardik.my.id/" }
     private var checking=false
+    private var downloading=false
+    private var manualRequested=false
+    private var manifest:JSONObject?=null
+    private var loading:AlertDialog?=null
+    private var offerDialog:AlertDialog?=null
+    private var disposed=false
+    private fun alive()=!disposed&&!a.isFinishing&&!a.isDestroyed
+    fun backgrounded(){manualRequested=false;loading?.dismiss();loading=null;offerDialog?.dismiss();offerDialog=null}
+    fun dispose(){disposed=true;backgrounded();manifest=null}
+    private fun hasApk(m:JSONObject)=m.optJSONObject("apk")?.let{UpdateAvailability.apk(it.optLong("versionCode"),code())}==true
+    private fun hasFw(m:JSONObject)=m.optJSONObject("firmware")?.let{UpdateAvailability.firmware(it.optString("board"),it.optString("version"),fw())}==true
+    private fun publishBadge(){if(alive()){val m=manifest;badge(if(m==null)0 else (if(hasApk(m))1 else 0)+(if(hasFw(m))1 else 0))}}
+    fun firmwareChanged(){publishBadge();if(fw()!="--"&&manifest==null)refresh()}
+    fun refresh(){request(false)}
+    fun check(){request(true)}
     private fun dp(v:Int)=(v*a.resources.displayMetrics.density+.5f).toInt()
     private fun text(s:String,size:Float=15f,color:Int=0xff292442.toInt())=TextView(a).apply{text=s;textSize=size;setTextColor(color);setPadding(0,dp(5),0,dp(5))}
     private fun panel()=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(22),dp(12),dp(22),dp(20))}
-    private fun show(title:String,body:String){if(!a.isFinishing&&!a.isDestroyed)AlertDialog.Builder(a).setTitle(title).setMessage(body).setPositiveButton("OK",null).show()}
+    private fun show(title:String,body:String){if(alive()&&canOffer())AlertDialog.Builder(a).setTitle(title).setMessage(body).setPositiveButton("OK",null).show()}
     private fun get(path:String,max:Int):ByteArray {
         val base=URL(BASE_URL);val url=URL(base,path)
         require(url.protocol=="https" && url.host==base.host && url.port==base.port && url.userInfo==null)
@@ -42,33 +58,53 @@ class UpdateCenter(private val a:Activity, private val fw:()->String) {
         return JSONObject(String(bytes,Charsets.UTF_8))
     }
     private fun code():Long {val p=a.packageManager.getPackageInfo(a.packageName,0);return if(Build.VERSION.SDK_INT>=28)p.longVersionCode else p.versionCode.toLong()}
-    private fun newer(remote:String,local:String):Boolean {val r=remote.removePrefix("v").split('.').map{it.toIntOrNull()?:return false};val l=local.removePrefix("v").split('.').map{it.toIntOrNull()?:return false};for(i in 0 until maxOf(r.size,l.size)){val d=r.getOrElse(i){0}.compareTo(l.getOrElse(i){0});if(d!=0)return d>0};return false}
-    fun check(){
+    private fun request(manual:Boolean){
+        if(!alive()||downloading)return
+        if(manual&&!canOffer())return
+        if(a.packageManager.checkPermission(android.Manifest.permission.INTERNET,a.packageName)!=android.content.pm.PackageManager.PERMISSION_GRANTED){if(manual)show("Update check failed","INTERNET permission belum terpasang.");return}
+        if(manual){
+            manualRequested=true
+            if(loading==null)loading=AlertDialog.Builder(a).setTitle("Checking updates…").setView(ProgressBar(a)).setCancelable(false).show()
+        }
         if(checking)return
-        if(a.packageManager.checkPermission(android.Manifest.permission.INTERNET,a.packageName)!=android.content.pm.PackageManager.PERMISSION_GRANTED){show("Update check failed","INTERNET permission belum terpasang. Perbarui AndroidManifest.xml, build dan install ulang APK.");return}
-        if(BASE_URL.contains("example.invalid")){show("Update Center","Alamat server ECUPRO belum dikonfigurasi.");return}
         checking=true
-        val loading=AlertDialog.Builder(a).setTitle("Checking updates…").setView(ProgressBar(a)).setCancelable(false).show()
-        Thread{try{val m=verifiedManifest();a.runOnUiThread{checking=false;loading.dismiss();if(!a.isFinishing&&!a.isDestroyed)offer(m)}}catch(e:Exception){a.runOnUiThread{checking=false;loading.dismiss();show("Update check failed",e.message?:"Server tidak tersedia")}}}.start()
+        Thread {
+            try {
+                val m=verifiedManifest()
+                a.runOnUiThread {
+                    checking=false;loading?.dismiss();loading=null
+                    val requested=manualRequested;manualRequested=false
+                    if(alive()){manifest=m;publishBadge();if(requested&&canOffer())offer(m)}
+                }
+            } catch(e:Exception){
+                a.runOnUiThread {
+                    checking=false;loading?.dismiss();loading=null
+                    val requested=manualRequested;manualRequested=false
+                    // Keep the last verified manifest only in this activity. Offline is not "no update".
+                    if(requested)show("Update check failed",e.message?:"Server tidak tersedia")
+                    else android.util.Log.w("ECUPRO_UPDATE","Silent update check failed",e)
+                }
+            }
+        }.start()
     }
     private fun offer(m:JSONObject){
         val apk=m.optJSONObject("apk");val firmware=m.optJSONObject("firmware")
-        val hasApk=apk!=null && apk.optLong("versionCode")>code()
-        val hasFw=firmware!=null && firmware.optString("board")=="ECUPRO-C3" && newer(firmware.optString("version"),fw())
+        val hasApk=hasApk(m)
+        val hasFw=hasFw(m)
         if(!hasApk&&!hasFw){show("Update Center","Tidak ada update yang kompatibel terdeteksi. Firmware diperiksa jika versi scanner tersedia.");return}
         val p=panel();p.addView(text("ECUPRO Update Center",14f,0xff51469b.toInt()))
         val check=CheckBox(a).apply{text="Application Update • v${apk?.optString("version")}";isChecked=hasApk;visibility=if(hasApk)android.view.View.VISIBLE else android.view.View.GONE};p.addView(check)
         if(hasApk)p.addView(text(apk!!.optString("changelog"),13f))
-        if(hasFw){p.addView(text("Scanner Firmware • ${fw()} → v${firmware!!.optString("version")}",17f));p.addView(text("BLE OTA foundation — belum diaktifkan pada build ini. Gunakan USB untuk update firmware.",13f))}
-        val d=AlertDialog.Builder(a).setTitle("Update Available").setView(p).setNegativeButton("LATER",null).setPositiveButton("UPDATE APK",null).create();d.show();d.getButton(-1).isEnabled=hasApk;d.getButton(-1).setOnClickListener{if(check.isChecked&&apk!=null){d.dismiss();downloadApk(apk)}}
+        if(hasFw){p.addView(text("Scanner Firmware • ${fw()} → v${firmware!!.optString("version")}",17f));p.addView(text(firmware.optString("changelog"),13f));if(firmware.optLong("minApkVersionCode")>code())p.addView(text("Memerlukan APK yang lebih baru.",13f));p.addView(text("BLE OTA belum aktif. Gunakan firmware yang sesuai melalui USB.",13f))}
+        val d=AlertDialog.Builder(a).setTitle("Update Available").setView(p).setNegativeButton("LATER",null).setPositiveButton("UPDATE APK",null).create();offerDialog=d;d.setOnDismissListener{if(offerDialog===d)offerDialog=null};d.show();d.getButton(-1).isEnabled=hasApk;d.getButton(-1).setOnClickListener{if(check.isChecked&&apk!=null){d.dismiss();downloadApk(apk)}}
     }
     private fun downloadApk(apk:JSONObject){
         if(Build.VERSION.SDK_INT>=26&&!a.packageManager.canRequestPackageInstalls()){show("Izin instalasi diperlukan","Aktifkan Allow from this source untuk ECUPRO, lalu cek update kembali.");a.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:${a.packageName}")));return}
-        if(checking)return;checking=true
-        val p=panel();p.addView(text("Downloading and verifying APK…"));p.addView(ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal).apply{isIndeterminate=true});val d=AlertDialog.Builder(a).setTitle("Application Update").setView(p).setCancelable(false).show()
+        if(checking||downloading||!canOffer())return;downloading=true
+        val p=panel();p.addView(text("Downloading and verifying APK…"));p.addView(ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal).apply{isIndeterminate=true});val d=AlertDialog.Builder(a).setTitle("Application Update").setView(p).setCancelable(false).show();loading=d
         Thread{try{val b=get(apk.getString("url"),64*1024*1024);val hash=MessageDigest.getInstance("SHA-256").digest(b).joinToString(""){"%02x".format(it.toInt() and 255)};require(hash.equals(apk.getString("sha256"),true)){"SHA256 tidak cocok"};val dir=File(a.cacheDir,"updates").apply{mkdirs()};val file=File(dir,"ecupro.apk");file.writeBytes(b)
             val info=a.packageManager.getPackageArchiveInfo(file.absolutePath,0)?:error("APK invalid");require(info.packageName==a.packageName){"Package tidak cocok"};val incoming=if(Build.VERSION.SDK_INT>=28)info.longVersionCode else info.versionCode.toLong();require(incoming==apk.getLong("versionCode")&&incoming>code()){"Version code tidak cocok"}
-            a.runOnUiThread{checking=false;d.dismiss();if(!a.isFinishing&&!a.isDestroyed){try{val uri=Uri.parse("content://${a.packageName}.updates/ecupro.apk");a.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}catch(e:Exception){show("FAILED",e.message?:"Installer tidak tersedia")}}}
-        }catch(e:Exception){a.runOnUiThread{checking=false;d.dismiss();show("FAILED",e.message?:"Download gagal")}}}.start()
+            a.runOnUiThread{downloading=false;d.dismiss();if(loading===d)loading=null;if(alive()&&canOffer()){try{val uri=Uri.parse("content://${a.packageName}.updates/ecupro.apk");a.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))}catch(e:Exception){show("FAILED",e.message?:"Installer tidak tersedia")}}}
+        }catch(e:Exception){a.runOnUiThread{downloading=false;d.dismiss();if(loading===d)loading=null;show("FAILED",e.message?:"Download gagal")}}}.start()
     }
 }
