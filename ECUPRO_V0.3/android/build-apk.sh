@@ -4,8 +4,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 
 # Konfigurasi APK
-APK_VERSION="0.6.2"
-APK_CODE="62"
+APK_VERSION="0.6.3"
+APK_CODE="63"
 APK_FILE="app/build/outputs/apk/debug/app-debug.apk"
 GRADLE_TASK="assembleDebug"
 CHANGELOG="Splash Screen, Logo and Update Badge"

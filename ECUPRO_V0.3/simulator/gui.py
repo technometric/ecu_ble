@@ -1,4 +1,4 @@
-"""ECUPRO ECU Simulator S06 - dynamic desktop GUI.
+"""ECUPRO ECU Simulator S07 - dynamic desktop GUI.
 Profile selects ECM ID / label. Diagnostic table selects the decoder family.
 Compatible with the existing simulator firmware command set:
   CLEAR
@@ -193,7 +193,7 @@ class SpinField(ttk.Frame):
 
 class App:
     def __init__(self,root):
-        self.root=root; root.title('ECUPRO | ECU Simulator S06'); root.geometry('1040x740'); root.minsize(820,620)
+        self.root=root; root.title('ECUPRO | ECU Simulator S07'); root.geometry('1040x740'); root.minsize(820,620)
         self.serial=None; self.active=None; self.busy=False; self.pending=False; self.timer=None; self.ready_at=0; self.results=queue.Queue(); self.fields={}; self.aux={}; self.profile_indices=[]; self.last_payload=None
         self.status=tk.StringVar(value='USB disconnected'); self.identity=tk.StringVar(value='No profile applied'); self.hint=tk.StringVar(); self.auto=tk.BooleanVar(value=True); self.search=tk.StringVar(); self.port=tk.StringVar(value='/dev/ttyUSB0'); self.dtc=tk.StringVar(value=''); self.raw_switch=tk.StringVar(value='0'); self.raw_mode=tk.BooleanVar(value=False)
         self.build(); self.filter_profiles(); idx=next((i for i,p in enumerate(PROFILES) if p['ecmId']=='0101AE0F01'),0); self.profile.current(idx); self.profile_changed(); self.refresh_ports(); self.root.after(50,self.poll); self.root.protocol('WM_DELETE_WINDOW',self.close)
@@ -202,7 +202,7 @@ class App:
         st=ttk.Style(r); st.theme_use('clam'); st.configure('.',background=BG,foreground=FG,font=('DejaVu Sans',10)); st.configure('TFrame',background=BG); st.configure('TLabel',background=BG,foreground=FG); st.configure('Muted.TLabel',foreground=MUTED); st.configure('Title.TLabel',font=('DejaVu Sans',19,'bold'),foreground=ACC); st.configure('TButton',padding=7,background=PANEL,foreground=FG); st.map('TButton',background=[('active','#334155')]); st.configure('Accent.TButton',background='#0369a1',foreground='white'); st.configure('TEntry',fieldbackground=PANEL,foreground=FG,insertcolor=FG); st.configure('TCombobox',fieldbackground=PANEL,foreground=FG,arrowcolor=FG); st.map('TCombobox',fieldbackground=[('readonly',PANEL)],foreground=[('readonly',FG)]); st.configure('TSpinbox',fieldbackground=PANEL,foreground=FG,arrowcolor=FG,insertcolor=FG); st.configure('TNotebook',background=BG,borderwidth=0); st.configure('TNotebook.Tab',padding=(16,8),background=PANEL); st.map('TNotebook.Tab',background=[('selected','#075985')]); st.configure('TCheckbutton',background=BG,foreground=FG); st.configure('TLabelframe',background=BG,foreground=FG); st.configure('TLabelframe.Label',background=BG,foreground=ACC); r.option_add('*TCombobox*Listbox.background',PANEL); r.option_add('*TCombobox*Listbox.foreground',FG)
         st.configure('Card.TFrame',background=PANEL); st.configure('Card.TLabel',background=PANEL,foreground=FG,font=('DejaVu Sans',10,'bold')); st.configure('Bench.Horizontal.TScale',background=ACC,troughcolor='#34445a',bordercolor=PANEL,lightcolor=ACC,darkcolor=ACC); st.configure('TSpinbox',bordercolor='#41536c',lightcolor=PANEL,darkcolor=PANEL); st.configure('TButton',bordercolor='#34445a',lightcolor=PANEL,darkcolor=PANEL); st.configure('TLabelframe',bordercolor='#34445a',lightcolor=BG,darkcolor=BG); st.configure('TNotebook',bordercolor='#34445a',lightcolor=BG,darkcolor=BG)
         top=ttk.Frame(r,padding=(16,12)); top.grid(row=0,column=0,sticky='ew'); top.columnconfigure(0,weight=1)
-        ttk.Label(top,text='ECUPRO  /  ECU SIMULATOR',style='Title.TLabel').grid(row=0,column=0,sticky='w'); ttk.Label(top,text='S06   •   UART bench lab',style='Muted.TLabel').grid(row=1,column=0,sticky='w')
+        ttk.Label(top,text='ECUPRO  /  ECU SIMULATOR',style='Title.TLabel').grid(row=0,column=0,sticky='w'); ttk.Label(top,text='S07   •   UART bench lab',style='Muted.TLabel').grid(row=1,column=0,sticky='w')
         usb=ttk.Frame(top); usb.grid(row=0,column=1,rowspan=2,sticky='e'); self.ports=ttk.Combobox(usb,textvariable=self.port,width=19); self.ports.pack(side='left'); ttk.Button(usb,text='Refresh',command=self.refresh_ports).pack(side='left',padx=4); self.connect_btn=ttk.Button(usb,text='Connect USB',command=self.connect); self.connect_btn.pack(side='left'); ttk.Label(usb,textvariable=self.status,style='Muted.TLabel').pack(side='left',padx=8)
         sel=ttk.LabelFrame(r,text='01   Virtual ECU',padding=12); sel.grid(row=1,column=0,sticky='ew',padx=16,pady=4); sel.columnconfigure(1,weight=1)
         ttk.Label(sel,text='Search model / ECM ID').grid(row=0,column=0,sticky='w',padx=(0,12)); ttk.Entry(sel,textvariable=self.search).grid(row=0,column=1,sticky='ew'); self.search.trace_add('write',lambda *_:self.filter_profiles()); ttk.Label(sel,text='Profile').grid(row=1,column=0,sticky='w',pady=6); self.profile=ttk.Combobox(sel,state='readonly'); self.profile.grid(row=1,column=1,sticky='ew',pady=6); self.profile.bind('<<ComboboxSelected>>',self.profile_changed)
@@ -361,7 +361,7 @@ class App:
         self.root.destroy()
 
 
-# S06 regression suite. Tests use the existing synthetic protocol, not real ECU maps.
+# S07 regression suite. Tests use the existing synthetic protocol, not real ECU maps.
 MODES=('All profiles','All decoders','RPM sweep','Sensor sweep','Switch test','DTC test','Reconnect test')
 
 def test_cases(mode, profile_index=0, table='17'):
@@ -397,7 +397,7 @@ class LabApp(App):
         self.testing=False; self.test_busy=False; self.test_timer=None; self.test_index=0; self.test_list=[]; self.report=[]; self.saved_auto=True; self.cancelled=False; self.awaiting=False
         super().__init__(root)
         self.root.geometry('1100x800')
-        self.root.title('ECUPRO | ECU Simulator S06 — validation lab')
+        self.root.title('ECUPRO | ECU Simulator S07 — validation lab')
         nb=self.engine.master
         self.lab=ttk.Frame(nb,padding=16); nb.add(self.lab,text='Auto Test'); self.lab.columnconfigure(0,weight=1); self.lab.rowconfigure(5,weight=1)
         ttk.Label(self.lab,text='ECUPRO VALIDATION SUITE',style='Title.TLabel').grid(row=0,column=0,sticky='w')
@@ -516,6 +516,10 @@ class LabApp(App):
         super().apply(reset,quiet)
     def connect(self):
         if self.testing:return
+        production=getattr(self,'production',None)
+        if production and production.busy and not self.serial:
+            messagebox.showwarning('Production','Wait for scanner activation to finish first.')
+            return
         super().connect()
 
 if __name__=='__main__':

@@ -16,12 +16,14 @@ function addButton(parent,text,cls,fn,disabled=false){const b=el('button',cls,te
 function card(k,d,draft){const c=el('article','release-card');const h=el('div','card-heading');h.append(el('h3','',names[k]),el('span','pill '+(d?(draft?'draft':'active'):'empty'),d?(draft?'DRAFT':'PUBLISHED'):'KOSONG'));c.append(h);
   if(!d){c.append(el('p','muted empty-copy',draft?'Belum ada draft. Upload dari script build atau upload manual.':'Belum ada rilis aktif.'));return c;}
   c.append(el('div','release-version','v'+d.version),el('p','meta',k==='apk'?'Version code: '+d.versionCode:'Board: '+(d.board||'ECUPRO-C3')+' · Min APK code: '+d.minApkVersionCode));
+  if(k==='firmware'&&d.format==='EDP1')c.append(el('p','meta','DELTA '+d.baseVersion+' → '+d.version+' · '+(d.patchSize/1024).toFixed(1)+' KiB / '+(d.targetSize/1024).toFixed(1)+' KiB full'));
   if(d.changelog)c.append(el('p','release-notes',d.changelog));
   const hash=el('details','hash');hash.append(el('summary','','SHA256'),el('code','',d.sha256));c.append(hash);
   if(!draft){if(k==='firmware'&&!state.allowFw)c.append(el('p','warn','Distribusi firmware publik terkunci.'));return c;}
   c.append(el('p','upload-ok','✓ Upload selesai'));
   let blocked='';const p=state.published?.[k];
-  if(k==='firmware'&&!state.allowFw)blocked='Publish FW terkunci: migrasi shared key aktivasi terlebih dahulu.';
+  if(k==='firmware'&&!state.allowFw)blocked='Publish FW terkunci: cek OTA public key dan ALLOW_PUBLIC_FW.';
+  else if(k==='firmware'&&d.format!=='EDP1')blocked='Upload signed delta melalui release-fw.js.';
   else if(p&&(k==='apk'?d.versionCode<=p.versionCode:!versionGreater(d.version,p.version)))blocked='Versi harus lebih tinggi dari rilis aktif.';
   else if(k==='firmware'&&(!state.published?.apk||state.published.apk.versionCode<d.minApkVersionCode))blocked='Publish APK yang kompatibel terlebih dahulu.';
   if(blocked)c.append(el('p','warn',blocked));

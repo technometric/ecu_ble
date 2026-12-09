@@ -239,10 +239,22 @@
  .pio/libdeps/esp32c3_usb/NimBLE-Arduino/src/NimBLEConnInfo.h \
  include/activation.h \
  /home/rnd/.platformio/packages/framework-arduinoespressif32/libraries/Preferences/src/Preferences.h \
- /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/mbedtls/include/mbedtls/md.h \
+ include/ecupro_public_keys.h include/ecupro_version.h \
+ include/signed_verify.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/mbedtls/include/mbedtls/pk.h \
  /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/port/include/mbedtls/esp_config.h \
  /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/mbedtls/include/mbedtls/config.h \
  /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/mbedtls/include/mbedtls/check_config.h \
  /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/port/include/esp_mem.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/mbedtls/include/mbedtls/md.h \
  /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/mbedtls/include/mbedtls/platform_util.h \
- include/activation_key.h
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/mbedtls/include/mbedtls/rsa.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/port/include/mbedtls/bignum.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/mbedtls/include/mbedtls/bignum.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/mbedtls/include/mbedtls/ecp.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/mbedtls/mbedtls/include/mbedtls/ecdsa.h \
+ include/ota_lab.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/app_update/include/esp_ota_ops.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/bootloader_support/include/esp_image_format.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/bootloader_support/include/esp_flash_partitions.h \
+ /home/rnd/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32c3/include/bootloader_support/include/esp_app_format.h

@@ -21,7 +21,8 @@ import java.io.File
 
 // ECUPRO V0.6.2 verified update notifications. Use the server's update_public.der in assets.
 class UpdateCenter(private val a:Activity, private val fw:()->String,
-    private val badge:(Int)->Unit, private val canOffer:()->Boolean) {
+    private val badge:(Int)->Unit, private val canOffer:()->Boolean,
+    private val startFirmware:(JSONObject,DeltaPackage)->Unit, private val cachedFw:()->Boolean) {
     companion object { const val BASE_URL="https://ecu.gardik.my.id/" }
     private var checking=false
     private var downloading=false
@@ -34,7 +35,7 @@ class UpdateCenter(private val a:Activity, private val fw:()->String,
     fun backgrounded(){manualRequested=false;loading?.dismiss();loading=null;offerDialog?.dismiss();offerDialog=null}
     fun dispose(){disposed=true;backgrounded();manifest=null}
     private fun hasApk(m:JSONObject)=m.optJSONObject("apk")?.let{UpdateAvailability.apk(it.optLong("versionCode"),code())}==true
-    private fun hasFw(m:JSONObject)=m.optJSONObject("firmware")?.let{UpdateAvailability.firmware(it.optString("board"),it.optString("version"),fw())}==true
+    private fun hasFw(m:JSONObject)=m.optJSONObject("firmware")?.let{it.optString("format")=="EDP1"&&it.optString("baseVersion")==fw().removePrefix("v")&&it.optLong("minApkVersionCode")<=code()&&UpdateAvailability.firmware(it.optString("board"),it.optString("version"),fw())}==true
     private fun publishBadge(){if(alive()){val m=manifest;badge(if(m==null)0 else (if(hasApk(m))1 else 0)+(if(hasFw(m))1 else 0))}}
     fun firmwareChanged(){publishBadge();if(fw()!="--"&&manifest==null)refresh()}
     fun refresh(){request(false)}
@@ -88,15 +89,22 @@ class UpdateCenter(private val a:Activity, private val fw:()->String,
         }.start()
     }
     private fun offer(m:JSONObject){
-        val apk=m.optJSONObject("apk");val firmware=m.optJSONObject("firmware")
-        val hasApk=hasApk(m)
-        val hasFw=hasFw(m)
-        if(!hasApk&&!hasFw){show("Update Center","Tidak ada update yang kompatibel terdeteksi. Firmware diperiksa jika versi scanner tersedia.");return}
+        val apk=m.optJSONObject("apk");val firmware=m.optJSONObject("firmware");val hasApk=hasApk(m);val hasFw=hasFw(m)
+        if(!hasApk&&!hasFw){show("Update Center",if(firmware!=null&&fw()!="--"&&UpdateAvailability.newer(firmware.optString("version"),fw())) "Firmware tersedia, tetapi base atau versi APK tidak kompatibel. Tidak ada fallback Full OTA." else "Tidak ada update yang kompatibel terdeteksi.");return}
         val p=panel();p.addView(text("ECUPRO Update Center",14f,0xff51469b.toInt()))
-        val check=CheckBox(a).apply{text="Application Update • v${apk?.optString("version")}";isChecked=hasApk;visibility=if(hasApk)android.view.View.VISIBLE else android.view.View.GONE};p.addView(check)
-        if(hasApk)p.addView(text(apk!!.optString("changelog"),13f))
-        if(hasFw){p.addView(text("Scanner Firmware • ${fw()} → v${firmware!!.optString("version")}",17f));p.addView(text(firmware.optString("changelog"),13f));if(firmware.optLong("minApkVersionCode")>code())p.addView(text("Memerlukan APK yang lebih baru.",13f));p.addView(text("BLE OTA belum aktif. Gunakan firmware yang sesuai melalui USB.",13f))}
-        val d=AlertDialog.Builder(a).setTitle("Update Available").setView(p).setNegativeButton("LATER",null).setPositiveButton("UPDATE APK",null).create();offerDialog=d;d.setOnDismissListener{if(offerDialog===d)offerDialog=null};d.show();d.getButton(-1).isEnabled=hasApk;d.getButton(-1).setOnClickListener{if(check.isChecked&&apk!=null){d.dismiss();downloadApk(apk)}}
+        if(hasApk){p.addView(text("Application Update • v${apk!!.optString("version")}",17f));p.addView(text(apk.optString("changelog"),13f))}
+        if(hasFw){p.addView(text("Scanner Firmware • ${fw()} → v${firmware!!.optString("version")}",17f));p.addView(text("Delta: ${firmware.optLong("patchSize")/1024.0} KiB • ${firmware.optString("changelog")}",13f));if(cachedFw())p.addView(text("Versi dasar terakhir yang terbaca; hash aktual diverifikasi oleh scanner sebelum erase.",13f));p.addView(text("Uji lab: lepas ECU motor dan arm OTA lewat USB sebelum membuka APK. Gunakan scanner cadangan.",13f))}
+        val builder=AlertDialog.Builder(a).setTitle("Update Available").setView(p).setNegativeButton("LATER",null)
+        if(hasApk)builder.setPositiveButton("UPDATE APK"){_,_->downloadApk(apk!!)}
+        if(hasFw)builder.setNeutralButton("UPDATE FW"){_,_->AlertDialog.Builder(a).setTitle("Delta Firmware Update?").setMessage("Pastikan scanner cadangan, ECU motor dilepas, daya stabil, dan OTA sudah di-arm melalui USB. Tidak ada retry otomatis.").setNegativeButton("CANCEL",null).setPositiveButton("START"){_,_->downloadFirmware(firmware!!)}.show()}
+        val d=builder.create();offerDialog=d;d.setOnDismissListener{if(offerDialog===d)offerDialog=null};d.show()
+    }
+    private fun downloadFirmware(entry:JSONObject){
+        if(checking||downloading||!canOffer())return;downloading=true
+        val p=panel();p.addView(text("Downloading signed delta…"));p.addView(ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal).apply{isIndeterminate=true});val d=AlertDialog.Builder(a).setTitle("Firmware Update").setView(p).setCancelable(false).show();loading=d
+        Thread{try{val b=get(entry.getString("url"),0x140000);val hash=MessageDigest.getInstance("SHA-256").digest(b).joinToString(""){"%02x".format(it.toInt() and 255)};require(hash==entry.getString("sha256")&&b.size==entry.getInt("patchSize")){"Delta SHA256/size mismatch"};val pkg=DeltaPackage.parse(b,entry.getString("version"),entry.getString("baseSha256"),entry.getInt("baseSize"),entry.getString("targetSha256"),entry.getInt("targetSize"))
+            a.runOnUiThread{downloading=false;d.dismiss();if(loading===d)loading=null;if(alive()&&canOffer()){try{require(entry.getString("baseVersion")==fw().removePrefix("v")){"Base version berubah"};startFirmware(entry,pkg)}catch(e:Exception){show("FAILED",e.message?:"OTA tidak dapat dimulai")}}}
+        }catch(e:Exception){a.runOnUiThread{downloading=false;d.dismiss();if(loading===d)loading=null;show("FAILED",e.message?:"Download delta gagal")}}}.start()
     }
     private fun downloadApk(apk:JSONObject){
         if(Build.VERSION.SDK_INT>=26&&!a.packageManager.canRequestPackageInstalls()){show("Izin instalasi diperlukan","Aktifkan Allow from this source untuk ECUPRO, lalu cek update kembali.");a.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:${a.packageName}")));return}

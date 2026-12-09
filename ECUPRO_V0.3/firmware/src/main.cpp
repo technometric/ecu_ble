@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstring>
 #include "activation.h"
+#include "ota_lab.h"
 
 // R05-C3: same protocol as R05; board-specific pins from PlatformIO.
 #if defined(CONFIG_IDF_TARGET_ESP32C3)
@@ -34,6 +35,9 @@ NimBLECharacteristic *notifyChar = nullptr;
 std::atomic<bool> linked{false}, stopOnUnsubscribe{false};
 std::atomic<uint16_t> connHandle{0xffff}, negotiatedMtu{23};
 QueueHandle_t commands;
+QueueHandle_t otaPackets;
+struct OtaPacket { uint16_t n; uint8_t data[244]; };
+ota_lab::Transfer ota;
 struct Command { char text[24]; };
 std::atomic<bool> connected{false};
 std::atomic<bool> restartAdvertising{false};
@@ -117,6 +121,11 @@ class RxCallbacks : public NimBLECharacteristicCallbacks {
     void onWrite(NimBLECharacteristic *ch, NimBLEConnInfo& c) override {
         if(!connected.load() || c.getConnHandle()!=connHandle.load()) return;
         auto v=ch->getValue();
+        if(v.size() && uint8_t(v.data()[0])==ota_lab::magic) {
+            if(v.size()>sizeof(OtaPacket::data))return;
+            OtaPacket pkt{};pkt.n=v.size();memcpy(pkt.data,v.data(),pkt.n);
+            xQueueSend(otaPackets,&pkt,0);return;
+        }
         if(v.size()==0 || v.size()>=sizeof(Command::text)) return;
         Command cmd{};
         memcpy(cmd.text,v.data(),v.size());
@@ -135,7 +144,7 @@ class TxCallbacks : public NimBLECharacteristicCallbacks {
 class ServerCallbacks : public NimBLEServerCallbacks {
     void onConnect(NimBLEServer* server, NimBLEConnInfo& c) override {
         if(linked.load()) { server->disconnect(c.getConnHandle()); return; }
-        xQueueReset(commands); connHandle=c.getConnHandle();
+        xQueueReset(commands); xQueueReset(otaPackets); connHandle=c.getConnHandle();
         negotiatedMtu=c.getMTU(); connected=false; linked=true;
         Serial.printf("[BLE CONNECT] handle=%u\n", unsigned(c.getConnHandle()));
     }
@@ -326,7 +335,8 @@ void service60(uint8_t sub) {
 }
 void handle(String s) {
     s.trim(); s.toUpperCase();
-    if(s=="FW?") { status("!FW:0.8.0"); return; }
+    if(s=="FW?") { status("!FW:" ECUPRO_FW_VERSION); return; }
+    if(ota.maintenance()) return;
     if(s=="TRACEON" || s=="TRACEOFF") {
         traceLive=(s=="TRACEON"); Serial.println(traceLive?"R05 TRACE ON":"R05 TRACE OFF"); return;
     }
@@ -361,13 +371,26 @@ void handle(String s) {
     }
     Serial.println("Commands: AUTO, INIT, ID, T10/T11/T13/T16/T17/T20/TD1, LIVE17 (or 10/11/13/16), HENTI, TRACEON/TRACEOFF");
 }
+// Only the physical USB console can arm the bench OTA receiver.
+void serialHandle(String s){
+    s.trim();s.toUpperCase();
+    if(s=="OTA_ARM"){
+        if(pollTable||ready||linked.load()){Serial.println("OTA:DISCONNECT_SCANNER_AND_ECU_FIRST");return;}
+        xQueueReset(otaPackets);xQueueReset(commands);
+        Serial.println(ota.arm()?"OTA:ARMED_120S":"OTA:ROLLBACK_REQUIRED");return;
+    }
+    if(s=="OTA_ABORT"){ota.abort();xQueueReset(otaPackets);Serial.println("OTA:ABORT");return;}
+    if(s=="OTA_STATUS"){Serial.printf("OTA:%s rollback_config=%d\n",ota.maintenance()?"ARMED":"IDLE",ota_lab::rollbackConfigured());return;}
+    handle(s);
+}
 void setup() {
     Serial.begin(115200); delay(300);
     activation::begin();
-    if(!activation::unlocked) return;
-    Serial.println("R08-C3C boot: starting NimBLE");
+    if(!activation::unlocked) {ota_lab::selfTest(false);return;}
+    Serial.println("R09-C3C boot: starting NimBLE");
     commands=xQueueCreate(8,sizeof(Command));
-    if(!commands) { Serial.println("[BLE QUEUE ALLOC FAIL]"); while(true) delay(1000); }
+    otaPackets=xQueueCreate(4,sizeof(OtaPacket));
+    if(!commands||!otaPackets) {ota_lab::selfTest(false); Serial.println("[BLE QUEUE ALLOC FAIL]"); while(true) delay(1000); }
     NimBLEDevice::init("ECUPRO-DEV"); NimBLEDevice::setMTU(247);
     auto server=NimBLEDevice::createServer(); server->setCallbacks(new ServerCallbacks());
     server->advertiseOnDisconnect(false); // restart after clearing scanner state in loop
@@ -381,16 +404,25 @@ void setup() {
     adv->addServiceUUID(svc->getUUID()); adv->enableScanResponse(false);
     const bool advOK=adv->start();
     Serial.printf("[BLE ADV] %s UUID=%s\n",advOK?"OK":"FAIL",serviceId);
-    Serial.println("ECUPRO FW R08-C3C experimental service60 bench; waiting for AUTO / INIT");
+    ota_lab::selfTest(advOK);
+    Serial.println("ECUPRO FW R09-C3C bench OTA; waiting for AUTO / INIT");
     Serial.printf("KLINE UART1 TX=%d RX=%d baud=%d\n", KLINE_TX, KLINE_RX, KLINE_BAUD);
 }
 void loop() {
-    activation::poll(handle);
+    activation::poll(serialHandle);
     if(!activation::unlocked) { delay(10); return; }
     static unsigned long lastBleLog=0;
     if(millis()-lastBleLog>=5000) { lastBleLog=millis(); Serial.printf("BLE STATE: %s\n", connected ? "SUBSCRIBED" : linked ? "LINKED" : "WAITING"); }
-    if(restartAdvertising.exchange(false)) { pollTable=0; ready=false; supported.clear(); ecmIdentified=false; primaryFailures=0; xQueueReset(commands); NimBLEDevice::startAdvertising(); }
-    if(stopOnUnsubscribe.exchange(false)) { pollTable=0; healthDue=millis()+2000; }
+    if(restartAdvertising.exchange(false)) { ota.abort();xQueueReset(otaPackets);pollTable=0; ready=false; supported.clear(); ecmIdentified=false; primaryFailures=0; xQueueReset(commands); NimBLEDevice::startAdvertising(); }
+    if(stopOnUnsubscribe.exchange(false)) { ota.abort();xQueueReset(otaPackets);pollTable=0; healthDue=millis()+2000; }
+    if(ota.expired()){ota.abort();xQueueReset(otaPackets);Serial.println("OTA:TIMEOUT");}
+    OtaPacket pkt;
+    while(connected.load()&&!restartAdvertising.load()&&xQueueReceive(otaPackets,&pkt,0)==pdTRUE){
+        bool reboot=false;String reply=ota.packet(pkt.data,pkt.n,reboot);
+        if(!notifyPacket((const uint8_t*)reply.c_str(),reply.length()))ota.abort();
+        if(reboot){delay(500);ESP.restart();}
+    }
+    if(ota.maintenance()){xQueueReset(commands);delay(2);return;}
     Command c; while(!restartAdvertising.load() && connected.load() && xQueueReceive(commands,&c,0)==pdTRUE) handle(String(c.text));
     if(pollTable) {
         if(supported.empty() || supported.size()>3) { pollTable=0; return; }
