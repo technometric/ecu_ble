@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.ecupro.diag"
-    android:versionCode="60"
-    android:versionName="0.6.0" >
+    android:versionCode="62"
+    android:versionName="0.6.2" >
 
     <uses-sdk
         android:minSdkVersion="23"
@@ -30,11 +30,17 @@
         <package android:name="woyou.aidlservice.jiuiv5" />
     </queries>
 
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <application
         android:allowBackup="false"
         android:debuggable="true"
         android:extractNativeLibs="false"
+        android:icon="@drawable/ic_ecupro_brand"
         android:label="ECUPRO"
+        android:roundIcon="@drawable/ic_ecupro_brand"
         android:theme="@style/AppTheme" >
         <activity
             android:name="com.ecupro.diag.MainActivity"
@@ -46,6 +52,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <provider
+            android:name="com.ecupro.diag.UpdateFileProvider"
+            android:authorities="com.ecupro.diag.updates"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 
 </manifest>

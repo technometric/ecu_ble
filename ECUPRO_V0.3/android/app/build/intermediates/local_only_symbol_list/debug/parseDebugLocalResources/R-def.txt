@@ -1,8 +1,11 @@
 R_DEF: Internal format may change without notice
 local
+drawable bg_ecupro_badge
 drawable bg_primary
 drawable bg_secondary
 drawable bg_update
+drawable ic_ecupro_bell
+drawable ic_ecupro_brand
 drawable ic_update
 id app_version
 id check_update
@@ -17,8 +20,14 @@ id parameters
 id print_receipt
 id profile
 id root
+id splash_logo
+id splash_progress
+id splash_status
+id splash_version
 id status
+id update_badge
 id value
 layout activity_main
+layout ecupro_splash
 layout item_parameter
 style AppTheme
