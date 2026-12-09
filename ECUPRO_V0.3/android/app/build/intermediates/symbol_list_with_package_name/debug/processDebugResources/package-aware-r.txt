@@ -1,0 +1,24 @@
+com.ecupro.diag
+drawable bg_primary
+drawable bg_secondary
+drawable bg_update
+drawable ic_update
+id app_version
+id check_update
+id dtc
+id ecm_id
+id footer
+id header
+id highlights
+id label
+id live
+id parameters
+id print_receipt
+id profile
+id root
+id status
+id value
+layout activity_main
+layout item_parameter
+string app_name
+style AppTheme

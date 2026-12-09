@@ -1,0 +1,30 @@
+[
+    {
+        "merged": "/home/rnd/.gradle/daemon/8.9/com.ecupro.diag.app-debug-5:/layout_activity_main.xml.flat",
+        "source": "/home/rnd/.gradle/daemon/8.9/com.ecupro.diag.app-main-7:/layout/activity_main.xml"
+    },
+    {
+        "merged": "/home/rnd/.gradle/daemon/8.9/com.ecupro.diag.app-debug-5:/drawable_bg_primary.xml.flat",
+        "source": "/home/rnd/.gradle/daemon/8.9/com.ecupro.diag.app-main-7:/drawable/bg_primary.xml"
+    },
+    {
+        "merged": "/home/rnd/.gradle/daemon/8.9/com.ecupro.diag.app-debug-5:/drawable_bg_update.xml.flat",
+        "source": "/home/rnd/.gradle/daemon/8.9/com.ecupro.diag.app-main-7:/drawable/bg_update.xml"
+    },
+    {
+        "merged": "/home/rnd/.gradle/daemon/8.9/com.ecupro.diag.app-debug-5:/drawable_ic_update.xml.flat",
+        "source": "/home/rnd/.gradle/daemon/8.9/com.ecupro.diag.app-main-7:/drawable/ic_update.xml"
+    },
+    {
+        "merged": "com.ecupro.diag.app-debug-5:/layout_activity_main.xml.flat",
+        "source": "com.ecupro.diag.app-main-7:/layout/activity_main.xml"
+    },
+    {
+        "merged": "/home/rnd/.gradle/daemon/8.9/com.ecupro.diag.app-debug-5:/drawable_bg_secondary.xml.flat",
+        "source": "/home/rnd/.gradle/daemon/8.9/com.ecupro.diag.app-main-7:/drawable/bg_secondary.xml"
+    },
+    {
+        "merged": "/home/rnd/.gradle/daemon/8.9/com.ecupro.diag.app-debug-5:/layout_item_parameter.xml.flat",
+        "source": "/home/rnd/.gradle/daemon/8.9/com.ecupro.diag.app-main-7:/layout/item_parameter.xml"
+    }
+]

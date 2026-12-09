@@ -1,0 +1,4 @@
+PASS: 5 primary table fixtures, 10 auxiliary fixtures, 25 DTC page fixtures, 5 ECM ID fixtures. Kotlin compiled and executed; corrupted DTC checksum rejected for each fixture.
+PASS: 80 resource bytes match original APK; SHA256 validated; resource names found 80/80.
+PASS: 105/105 profile labels found in original DEX strings.
+NOT TESTED: Android app build, ESP32 builds, GUI hardware serial, real DTC coverage and additional physical ECU mappings.
