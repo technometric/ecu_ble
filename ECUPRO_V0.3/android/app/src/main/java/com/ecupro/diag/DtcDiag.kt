@@ -33,6 +33,7 @@ object DtcDiag {
         "48-1" to "No.3 secondary injector circuit malfunction",
         "49-1" to "No.4 secondary injector circuit malfunction",
         "51-1" to "HESD linear solenoid malfunction",
+        "52-2" to "CKP / alternator (ACG) system malfunction; verify ECU model",
         "54-1" to "Bank angle sensor circuit low voltage",
         "54-2" to "Bank angle sensor circuit high voltage",
         "56-1" to "Knock sensor IC malfunction",
