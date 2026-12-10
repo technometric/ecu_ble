@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ECUPRO Release Center</title><link rel="stylesheet" href="/style.css"></head>
+<body class="release-admin"><main>
+<header class="release-header"><div><div class="eyebrow">ECUPRO / ADMIN</div><h1>Release Center</h1><p>Kelola pembaruan APK dan firmware scanner.</p></div><button id="logout" class="outline light">Logout</button></header>
+<div class="toolbar"><div><span id="connection" class="connection">Menghubungkan…</span><small id="updated" class="muted"></small></div><button id="refresh" class="outline">Refresh</button></div>
+<p id="status" class="notice" role="status" aria-live="polite" hidden></p>
+<div class="section-heading"><h2>Rilis aktif</h2><span class="muted">Public channel</span></div>
+<div id="published" class="release-grid" aria-label="Rilis aktif"></div>
+<div class="section-heading"><h2>Draft siap publish</h2><span class="muted">Auto refresh 5 detik</span></div>
+<div id="drafts" class="release-grid" aria-label="Draft"></div>
+<section class="upload-panel"><details id="manual"><summary>+ Upload manual <span class="muted">APK</span></summary>
+<form id="upload-form"><label for="kind">Artifact</label><select id="kind"><option value="apk">Android APK</option></select>
+<div class="release-grid"><div><label for="version">Version (X.Y.Z)</label><input id="version" placeholder="0.6.2" required pattern="[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}"></div><div><label id="code-label" for="code">APK versionCode</label><input id="code" type="number" min="1" max="2147483647" step="1" required></div></div>
+<label for="notes">Changelog</label><textarea id="notes" rows="3" maxlength="2000"></textarea><label for="file">File</label><input type="file" id="file" accept=".apk" required><button id="upload" type="submit">Upload draft</button><progress id="progress" max="100" value="0" hidden></progress></form></details><p class="muted">Firmware: build-fw.sh / release-fw.js menghasilkan signed Delta OTA draft.</p></section>
+<footer class="release-footer">ECUPRO Server v1.3.0 · Upload tidak langsung publish.</footer>
+</main><script src="/admin.js"></script></body></html>
