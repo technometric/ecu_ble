@@ -4,8 +4,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 
 # Konfigurasi APK
-APK_VERSION="0.6.6"
-APK_CODE="66"
+APK_VERSION="0.6.9"
+APK_CODE="69"
 APK_FILE="app/build/outputs/apk/debug/app-debug.apk"
 GRADLE_TASK="assembleDebug"
 CHANGELOG="Delta BLE OTA Integration and Version Fix"

@@ -30,7 +30,7 @@ class ReceiptPrinter(private val activity:Activity) {
     init { try{bound=InnerPrinterManager.getInstance().bindService(activity,callback)}catch(e:Exception){android.util.Log.w("ECUPRO_PRINT","Internal printer unavailable",e)} }
     fun choose(report:String){
         if(busy||closed)return
-        val items=arrayOf("Printer internal SUNMI","Printer Bluetooth (paired)")
+        val items=arrayOf("Printer internal SUNMI","Printer eksternal (terhubung)")
         AlertDialog.Builder(activity).setTitle("Cetak hasil diagnostik")
             .setItems(items){_,which->if(which==0)printSunmi(report)else chooseSpp(report)}
             .setNegativeButton("Batal",null).show()
@@ -40,13 +40,13 @@ class ReceiptPrinter(private val activity:Activity) {
         if(busy||closed)return
         busy=true
         worker.execute{
-            val result=try{action();"Data dikirim ke printer. Periksa hasil cetak."}catch(e:Exception){android.util.Log.w("ECUPRO_PRINT","Print failed",e);"Cetak gagal: ${e.message?:e.javaClass.simpleName}"}
+            val result=try{action();"Data dikirim ke printer. Periksa hasil cetak."}catch(e:Exception){android.util.Log.w("ECUPRO_PRINT","Print failed",e);"Cetak gagal. Periksa printer dan coba kembali."}
             main.post{busy=false;toast(result)}
         }
     }
     private fun printSunmi(report:String){
         val service=sunmi
-        if(service==null){toast("Printer internal belum terhubung. Coba ulang atau pilih printer paired.");return}
+        if(service==null){toast("Printer internal belum terhubung. Coba ulang atau pilih printer eksternal.");return}
         runPrint{
             service.printerInit(null)
             service.printText(report,null)
@@ -56,10 +56,10 @@ class ReceiptPrinter(private val activity:Activity) {
     private fun chooseSpp(report:String){
         try{
             val adapter=(activity.getSystemService(Activity.BLUETOOTH_SERVICE) as BluetoothManager).adapter
-            if(adapter==null||!adapter.isEnabled){toast("Aktifkan Bluetooth printer dahulu.");return}
+            if(adapter==null||!adapter.isEnabled){toast("Aktifkan koneksi printer dahulu.");return}
             val devices=adapter.bondedDevices.filter{it.type!=BluetoothDevice.DEVICE_TYPE_LE && it.name !in listOf("ECUPRO-DEV","ANALIST_PRO")}.sortedBy{it.name?:it.address}
-            if(devices.isEmpty()){toast("Pair printer di pengaturan Android dahulu.");return}
-            AlertDialog.Builder(activity).setTitle("Pilih printer yang sudah dipair")
+            if(devices.isEmpty()){toast("Hubungkan printer melalui pengaturan Android dahulu.");return}
+            AlertDialog.Builder(activity).setTitle("Pilih printer yang sudah terhubung")
                 .setItems(devices.map{"${it.name?:"Printer"}\n${it.address}"}.toTypedArray()){_,which->
                     val d=devices[which]
                     runPrint{
@@ -70,7 +70,7 @@ class ReceiptPrinter(private val activity:Activity) {
                         }
                     }
                 }.setNegativeButton("Batal",null).show()
-        }catch(e:Exception){toast("Printer tidak tersedia: ${e.message}")}
+        }catch(e:Exception){android.util.Log.w("ECUPRO_PRINT","Printer selection failed",e);toast("Printer tidak tersedia.")}
     }
     fun close(){closed=true;try{if(bound)InnerPrinterManager.getInstance().unBindService(activity,callback)}catch(_:Exception){};worker.shutdown();timer.shutdown()}
 }
