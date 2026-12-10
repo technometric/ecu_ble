@@ -1,3 +1,0 @@
-cryptography
-pyserial
-bleak>=0.19

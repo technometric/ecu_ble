@@ -54,6 +54,21 @@ public:
     bool arm(){abort();if(!permitted())return false;armed=true;last=millis();return true;}
     void abort(){if(active)esp_ota_abort(handle);active=false;armed=false;delta=false;part=base=nullptr;offset=total=baseLen=0;mbedtls_md_free(&hash);mbedtls_md_init(&hash);}
     bool expired()const{return armed&&uint32_t(millis()-last)>(active?20000u:120000u);}
+    // Remote authorization is the signed DELTA BEGIN itself, not an unsigned ARM command.
+    // Bench override never permits remote OTA without rollback configuration and a VALID base.
+    String remotePacket(const uint8_t* p,size_t n,bool idle,bool& reboot){
+        reboot=false;
+        if(armed)return packet(p,n,reboot); // USB bench path / already admitted transaction
+        if(n<2||p[0]!=magic||p[1]!=5)return "!O:ERR:ARM";
+        if(!idle)return "!O:ERR:DIAG_BUSY";
+        if(!rollbackConfigured())return "!O:ERR:ROLLBACK";
+        const auto running=esp_ota_get_running_partition();esp_ota_img_states_t state;
+        if(!running||esp_ota_get_state_partition(running,&state)!=ESP_OK||state!=ESP_OTA_IMG_VALID)
+            return "!O:ERR:BASE_STATE";
+        if(!arm())return "!O:ERR:ROLLBACK";
+        // packet() validates signature, version and exact base SHA256 before any erase.
+        return packet(p,n,reboot);
+    }
     String packet(const uint8_t* p,size_t n,bool& reboot){
         reboot=false;if(!armed||n<2||p[0]!=magic)return "!O:ERR:ARM";
         if(p[1]==4){abort();return "!O:ABORT";}

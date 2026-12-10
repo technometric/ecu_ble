@@ -1,6 +1,21 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
-const env=path.join(__dirname,'.env');if(fs.existsSync(env)){for(const l of fs.readFileSync(env,'utf8').split(/\r?\n/)){const m=l.match(/^\s*([A-Z_][A-Z_0-9]*)\s*=\s*(.*?)\s*$/);if(m&&process.env[m[1]]===undefined){let v=m[2];if((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'")))v=v.slice(1,-1);process.env[m[1]]=v;}}}
+// Shared configuration: one .env in the ECUPRO project root.
+const env = path.resolve(__dirname, '..', '.env');
+if (fs.existsSync(env)) {
+    for (const line of fs.readFileSync(env, 'utf8').split(/\r?\n/)) {
+        const m = line.match(/^\s*([A-Z_][A-Z_0-9]*)\s*=\s*(.*?)\s*$/);
+        if (!m || process.env[m[1]] !== undefined) continue;
+        let value = m[2];
+        if ((value.startsWith('"') && value.endsWith('"')) ||
+            (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
+        process.env[m[1]] = value;
+    }
+}
+if (!process.env.ADMIN_PASSWORD) {
+    console.error('ADMIN_PASSWORD not configured. Set it in: ' + env);
+    process.exit(1);
+}
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
 function code(v){if(!/^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.test(v))throw Error('Invalid version');const [a,b,c]=v.split('.').map(Number);return a*1000000+b*1000+c;}
 (async()=>{const [mode,file,v,baseVersion,...notes]=process.argv.slice(2);if(!['base','delta'].includes(mode)||!file||!v||(mode==='delta'&&!baseVersion)||!process.env.ADMIN_PASSWORD)throw Error('Usage: release-fw.js base BIN VERSION | delta BIN VERSION BASE_VERSION [notes]');const base=(process.env.ADMIN_URL||'https://ecu.gardik.my.id').replace(/\/$/,'');const url=new URL(base);if(url.protocol!=='https:'&&!(url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname)))throw Error('HTTPS required');const b=fs.readFileSync(file);if(b.length<288||b.length>0x140000||b[0]!==0xe9||b.readUInt16LE(12)!==5||b.readUInt32LE(32)!==0xabcd5432)throw Error('Not ESP32-C3 app BIN');
