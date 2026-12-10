@@ -405,7 +405,7 @@ void setup() {
     const bool advOK=adv->start();
     Serial.printf("[BLE ADV] %s UUID=%s\n",advOK?"OK":"FAIL",serviceId);
     ota_lab::selfTest(advOK);
-    Serial.println("ECUPRO FW R09-C3C bench OTA; waiting for AUTO / INIT");
+    Serial.println("ECUPRO FW R11-C3C signed Delta OTA; waiting for AUTO / INIT");
     Serial.printf("KLINE UART1 TX=%d RX=%d baud=%d\n", KLINE_TX, KLINE_RX, KLINE_BAUD);
 }
 void loop() {
@@ -418,7 +418,12 @@ void loop() {
     if(ota.expired()){ota.abort();xQueueReset(otaPackets);Serial.println("OTA:TIMEOUT");}
     OtaPacket pkt;
     while(connected.load()&&!restartAdvertising.load()&&xQueueReceive(otaPackets,&pkt,0)==pdTRUE){
-        bool reboot=false;String reply=ota.packet(pkt.data,pkt.n,reboot);
+        // Runs on the same loop as K-Line. Do not admit OTA while diagnostics are active
+        // or a diagnostic command is queued. Physical ECU removal is a user prerequisite.
+        const bool idle=activation::unlocked && connected.load() && linked.load() &&
+            !restartAdvertising.load() && !stopOnUnsubscribe.load() && !ready && !pollTable &&
+            uxQueueMessagesWaiting(commands)==0;
+        bool reboot=false;String reply=ota.remotePacket(pkt.data,pkt.n,idle,reboot);
         if(!notifyPacket((const uint8_t*)reply.c_str(),reply.length()))ota.abort();
         if(reboot){delay(500);ESP.restart();}
     }

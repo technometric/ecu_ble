@@ -25,14 +25,40 @@ class MainActivity : Activity() {
     private val notifyId=UUID.fromString(HondaDiag.NOTIFY)
     private var gatt:BluetoothGatt?=null
     private var otaMtu=23
+    private var otaPreparing=false
+    private var otaPrepareGeneration=0
+    private var otaPrepareDialog:AlertDialog?=null
+    private fun clearOtaPrepare(){otaPreparing=false;otaPrepareGeneration++;otaPrepareDialog?.dismiss();otaPrepareDialog=null}
+    private fun resumeAuto(){if(running&&gattReady&&!ready)autoRetry.scheduleNow(SystemClock.elapsedRealtime())}
     private val ota:DeltaSession by lazy { DeltaSession(this,handler,{ bytes ->
         val g=gatt;val w=writer
         if(g==null||w==null||!gattReady||!allowed())false else {w.writeType=BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;w.value=bytes;g.writeCharacteristic(w)}
     },{gatt?.let{g->fail(g,"OTA reconnect")}}, {if(initialized){start.isEnabled=ready;dtc.isEnabled=ready;autoRetry.scheduleNow(SystemClock.elapsedRealtime())}}) }
     private fun startFirmware(entry:org.json.JSONObject,pkg:DeltaPackage){
-        require(canOfferUpdate()&&gattReady&&!original&&!ready&&!busy&&writes.isEmpty()&&fwForUpdate().removePrefix("v")==entry.getString("baseVersion")){"Stop diagnostic, lepas ECU, tunggu koneksi idle dan arm OTA melalui USB dahulu."}
+        require(canOfferUpdate()&&gattReady&&!original&&!ready&&fwForUpdate().removePrefix("v")==entry.getString("baseVersion")){"Stop diagnostic, lepas ECU dan pastikan scanner terhubung."}
         val addr=gatt?.device?.address?:error("Scanner belum terhubung")
-        ota.start(pkg,otaMtu,addr,entry.getString("version"));if(ota.active){start.isEnabled=false;dtc.isEnabled=false;printButton.isEnabled=false}
+        val remote=UpdateAvailability.newer(fwForUpdate(),"0.9.4")
+        if(!remote){ // v0.9.4 -> v0.9.5 requires the old USB guard one last time.
+            require(!busy&&writes.isEmpty()){ "Tunggu koneksi idle; ARM OTA USB masih wajib untuk FW lama." }
+            ota.start(pkg,otaMtu,addr,entry.getString("version"));if(ota.active){start.isEnabled=false;dtc.isEnabled=false;printButton.isEnabled=false};return
+        }
+        require(fwVersion!="--"){ "Baca versi FW langsung dahulu, bukan cache." }
+        // Stop scheduling AUTO immediately; let an already outstanding diagnostic finish.
+        otaPreparing=true;val generation=++otaPrepareGeneration;val deadline=SystemClock.elapsedRealtime()+14000L
+        val currentGatt=gatt
+        otaPrepareDialog=AlertDialog.Builder(this).setTitle("Firmware Update").setMessage("Menunggu diagnostik idle…").setCancelable(false).setNegativeButton("CANCEL"){_,_->clearOtaPrepare();resumeAuto()}.show()
+        fun reject(message:String){clearOtaPrepare();resumeAuto();if(activityStarted&&!isFinishing&&!isDestroyed)AlertDialog.Builder(this).setTitle("FAILED").setMessage(message).setPositiveButton("OK",null).show()}
+        fun waitIdle(){
+            if(!otaPreparing||generation!=otaPrepareGeneration)return
+            if(!activityStarted||gatt!==currentGatt||!gattReady||fwVersion.removePrefix("v")!=entry.getString("baseVersion")){reject("Scanner atau versi firmware berubah.");return}
+            if(ready||live||dtcReading||serviceOp!=null){reject("ECU masih aktif. Lepas ECU motor dahulu.");return}
+            if(!busy&&writes.isEmpty()&&!autoRetry.inFlight()){
+                clearOtaPrepare();try{ota.start(pkg,otaMtu,addr,entry.getString("version"));if(ota.active){start.isEnabled=false;dtc.isEnabled=false;printButton.isEnabled=false}}catch(e:Exception){reject(e.message?:"OTA tidak dapat dimulai")};return
+            }
+            if(SystemClock.elapsedRealtime()>=deadline){reject("Diagnostik belum idle. Lepas ECU dan cek koneksi; tidak ada retry OTA otomatis.");return}
+            handler.postDelayed({waitIdle()},150L)
+        }
+        waitIdle()
     }
     private var writer:BluetoothGattCharacteristic?=null
     private var scanning=false
@@ -69,7 +95,7 @@ class MainActivity : Activity() {
         badge.text=count.toString();badge.visibility=if(count>0)View.VISIBLE else View.GONE
         findViewById<View>(R.id.check_update).contentDescription=if(count>0)"Check updates: $count available" else "Check updates"
     }
-    private fun canOfferUpdate()=activityStarted && initialized && !ota.active && !live && !dtcReading && serviceOp==null && dtcDialog?.isShowing!=true
+    private fun canOfferUpdate()=activityStarted && initialized && !ota.active && !otaPreparing && !live && !dtcReading && serviceOp==null && dtcDialog?.isShowing!=true
     private fun renderVersion(){findViewById<TextView>(R.id.app_version).text="v$appVersion - FW $fwVersion"}
     private fun renderProfile(){val parts=profileName.split("\nECM ID: ",limit=2);profile.text=parts[0];findViewById<TextView>(R.id.ecm_id).text="ECM ID: "+parts.getOrElse(1){"—"}}
     private var lastFrame=0L
@@ -187,7 +213,7 @@ class MainActivity : Activity() {
     override fun onDestroy(){bootHandler.removeCallbacksAndMessages(null);if(::updates.isInitialized)updates.dispose();if(::printers.isInitialized)printers.close();super.onDestroy()}
     private fun startDashboard(){running=true;nextScanAt=0;scanAttempts=0;handler.removeCallbacks(watchdog);handler.post(watchdog);handler.removeCallbacks(updatePoll);handler.post(updatePoll);checkPermissions()}
     override fun onStart(){super.onStart();activityStarted=true;if(initialized)startDashboard()}
-    override fun onStop(){activityStarted=false;if(!initialized){super.onStop();return};updates.backgrounded();ota.stop();running=false;serviceGeneration++;serviceOp=null;serviceDialog?.dismiss();serviceDialog=null;handler.removeCallbacksAndMessages(null);stopScan();if(gatt!=null && allowed()){if(live && !busy) writer?.let{it.value="HENTI".toByteArray();gatt?.writeCharacteristic(it)};gatt?.disconnect()};closeConnection();super.onStop()}
+    override fun onStop(){activityStarted=false;if(!initialized){super.onStop();return};updates.backgrounded();clearOtaPrepare();ota.stop();running=false;serviceGeneration++;serviceOp=null;serviceDialog?.dismiss();serviceDialog=null;handler.removeCallbacksAndMessages(null);stopScan();if(gatt!=null && allowed()){if(live && !busy) writer?.let{it.value="HENTI".toByteArray();gatt?.writeCharacteristic(it)};gatt?.disconnect()};closeConnection();super.onStop()}
     private fun allowed()=permissions().all{checkSelfPermission(it)==PackageManager.PERMISSION_GRANTED}
     private fun permissions()=if(Build.VERSION.SDK_INT>=31) arrayOf(Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
     private fun checkPermissions(){if(!allowed())requestPermissions(permissions(),10) else beginScan()}
@@ -275,7 +301,7 @@ class MainActivity : Activity() {
     }
     private fun fail(g:BluetoothGatt,reason:String){if(g!==gatt)return;android.util.Log.w("ECUPRO_BT","stage=$gattStage reason=$reason");closeConnection();nextScanAt=SystemClock.elapsedRealtime()+2000;status.text="$reason • reconnect otomatis";profile.text="ECM belum teridentifikasi";findViewById<TextView>(R.id.ecm_id).text="ECM ID: —";footer.text="Perangkat terputus";resetCells()}
     private fun tryAuto(){
-        if(!running||ota.active||!gattReady||original||ready||busy||writes.isNotEmpty())return
+        if(!running||ota.active||otaPreparing||!gattReady||original||ready||busy||writes.isNotEmpty())return
         val now=SystemClock.elapsedRealtime()
         if(!autoRetry.canSend(now))return
         autoAttempts++
@@ -456,7 +482,7 @@ class MainActivity : Activity() {
             if(gatt==null && !scanning)beginScan()
             if(gatt!=null && !gattReady && now-connectedAt>=20000)gatt?.let{fail(it,"Koneksi timeout ($gattStage)")}
             if(gatt!=null && busy && now-writeStarted>=5000)gatt?.let{fail(it,"Perintah timeout")}
-            if(!ota.active && gattReady && !original && !ready){
+            if(!ota.active && !otaPreparing && gattReady && !original && !ready){
                 if(autoRetry.timedOut(now))ecuUnavailable("timeout respons AUTO")
                 tryAuto()
             }

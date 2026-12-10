@@ -1,0 +1,8 @@
+{
+  "firmware/src/main.cpp": "297059b844e883e8b6687e0953ffd946eb2253f35c047083dad8414cf6f66445",
+  "firmware/include/ota_lab.h": "0d008e2c418fe7b2f6836cfe320e02895eaae5acba924164d924bb4d731ee9c6",
+  "android/app/src/main/java/com/ecupro/diag/MainActivity.kt": "3130c00037b7afd5a4c454013da60d91a1214445376ffc003cb3c7a0878d846f",
+  "android/app/src/main/java/com/ecupro/diag/DeltaSession.kt": "a6f43ea065bea069bbe149a1c5cdb817ea4dab4d2fc32f1c45534a6853ddf894",
+  "android/app/src/main/java/com/ecupro/diag/UpdateCenter.kt": "e7c91f032f1c9ebdf54ecec9e7b2bc206e35fbef9f61c0dc3084e03b384a79c8",
+  "android/app/src/main/java/com/ecupro/diag/AutoRetry.kt": "1a2c3749b7c0a286eb7184c044127516be67a2e16f82f55e4ec18de46268e157"
+}

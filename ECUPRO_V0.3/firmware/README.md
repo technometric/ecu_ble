@@ -54,3 +54,7 @@ Existing NUS write / notify characteristics, binary magic A5 (distinct from ASCI
 
 ## Tests
 `python3 tests/test_release.py`: seven host tests (synthetic headers, signature verification and tampering, per-device activation, key preservation, partition arithmetic). No firmware C++ build, no Android build, no on-device transfer or speed measurement done. Actual partition table, SDK rollback state and board recovery remain unverified.
+
+
+## cmd build dan upload
+BASE_VERSION=0.9.5 MIN_APK_CODE=66 bash build-fw.sh

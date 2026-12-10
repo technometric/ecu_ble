@@ -40,7 +40,7 @@ class DeltaSession(private val a:Activity,private val handler:Handler,
         handler.postDelayed({if(transferring&&g==generation){if(commit())verifyLater()else fail("Timeout paket $index (${p.ack}); jangan retry otomatis",true)}},30000)
     }
     fun onWrite(status:Int){if(!transferring)return;if(status!=0){if(commit())verifyLater()else fail("BLE write gagal ($status)",true);return};written=true;advance()}
-    fun onNotify(msg:String){if(!transferring)return;if(msg.startsWith("!O:ERR:")||msg=="!O:ABORT"){fail(msg,true);return};if(msg!=packets[index].ack){if(commit())verifyLater()else fail("ACK tidak cocok: $msg",true);return};ack=true;advance()}
+    fun onNotify(msg:String){if(!transferring)return;if(msg.startsWith("!O:ERR:")||msg=="!O:ABORT"){fail(when(msg){"!O:ERR:DIAG_BUSY"->"Diagnostik masih aktif / antrean belum kosong. Lepas ECU dan coba setelah idle.";"!O:ERR:ROLLBACK"->"Firmware tidak mengizinkan OTA remote: konfigurasi rollback tidak tersedia.";"!O:ERR:BASE_STATE"->"Slot firmware aktif belum berstatus VALID. Periksa bootloader/rollback melalui USB.";"!O:ERR:ARM"->"Firmware lama perlu ARM OTA USB untuk migrasi ini.";else->msg},true);return};if(msg!=packets[index].ack){if(commit())verifyLater()else fail("ACK tidak cocok: $msg",true);return};ack=true;advance()}
     private fun advance(){if(!transferring||!ack||!written)return;sent+=packets[index].bytes.size;bar?.progress=sent
         val sec=((SystemClock.elapsedRealtime()-started)/1000.0).coerceAtLeast(.001);val speed=sent/sec/1024;val eta=((total-sent)/1024.0/speed).toInt()
         label?.text="${sent*100/total}% • $sent/$total B\n${"%.1f".format(speed)} KiB/s • ETA ${eta}s"

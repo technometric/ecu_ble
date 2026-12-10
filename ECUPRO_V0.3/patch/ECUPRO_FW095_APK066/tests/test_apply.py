@@ -1,0 +1,10 @@
+"""Local smoke test with previous sources supplied via arguments. No hardware."""
+import pathlib,tempfile,subprocess,sys,shutil
+here=pathlib.Path(__file__).resolve().parents[1];fw=pathlib.Path(sys.argv[1]);android=pathlib.Path(sys.argv[2]);retry=pathlib.Path(sys.argv[3]);
+with tempfile.TemporaryDirectory() as d:
+    root=pathlib.Path(d);shutil.copytree(fw,root/'firmware');j=root/'android/app/src/main/java/com/ecupro/diag';j.mkdir(parents=True)
+    for n in ('MainActivity.kt','DeltaSession.kt','UpdateCenter.kt'):shutil.copy2(android/n,j/n)
+    shutil.copy2(retry,j/'AutoRetry.kt');(j/'DtcDiag.kt').write_text('// fixture 52-2');(root/'firmware/include/ecupro_public_keys.h').write_text('// fixture no key');(root/'firmware/include/ecupro_version.h').write_text('#pragma once\n#define ECUPRO_FW_VERSION "0.9.4"\n#define ECUPRO_FW_CODE 9004u\n');a=root/'android/app/src/main/assets';a.mkdir(parents=True);(a/'update_public.der').write_bytes(b'fixture');(root/'android/app/build.gradle').write_text('android {\n versionCode 65\n versionName "0.6.5"\n}\n');(root/'.env').write_text('fixture');(root/'android/build-apk.sh').write_text('fixture auto version');
+    cmd=[sys.executable,str(here/'apply_v095.py'),str(root)];subprocess.run(cmd,check=True);subprocess.run(cmd,check=True)
+    assert '9005u' in (root/'firmware/include/ecupro_version.h').read_text();assert 'versionCode 66' in (root/'android/app/build.gradle').read_text();assert (root/'.env').read_text()=='fixture';assert (a/'update_public.der').read_bytes()==b'fixture';assert (root/'android/build-apk.sh').read_text()=='fixture auto version';assert (j/'DtcDiag.kt').read_text()=='// fixture 52-2';assert len(list((root/'.ecupro-backups').iterdir()))==1
+    f=j/'MainActivity.kt';f.write_text(f.read_text()+'\n// local edit');before=(root/'android/app/build.gradle').read_bytes();assert subprocess.run(cmd).returncode!=0;assert (root/'android/app/build.gradle').read_bytes()==before;assert f.read_text().endswith('// local edit');print('Installer: bump, backup, preserve config and keys, rerun, refuse local edits PASS')
