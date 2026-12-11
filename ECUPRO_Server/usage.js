@@ -41,5 +41,5 @@ module.exports=function({data,root,auth,originOK,send,json,read}){
  }
  json(s,405,{error:'Method not allowed'});return true;
  }catch(e){if(!s.headersSent&&!s.destroyed)json(s,400,{error:'Invalid request or storage unavailable'});return true;}}
- return {route,download};
+ return {route,download,downloads};
 };
