@@ -27,7 +27,8 @@ int id splash_status 0x7f020012
 int id splash_version 0x7f020013
 int id status 0x7f020014
 int id update_badge 0x7f020015
-int id value 0x7f020016
+int id usage_settings 0x7f020016
+int id value 0x7f020017
 int layout activity_main 0x7f030000
 int layout ecupro_splash 0x7f030001
 int layout item_parameter 0x7f030002

@@ -35,5 +35,6 @@
             </ScrollView>
         </LinearLayout>
     </FrameLayout>
+    <TextView android:id="@+id/usage_settings" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="end" android:padding="6dp" android:text="Pengaturan laporan diagnostik" android:textColor="#51469B" android:textSize="12sp"/>
     <TextView android:id="@+id/footer" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Read only" android:textSize="11sp" android:textColor="#555675"/>
 </LinearLayout>

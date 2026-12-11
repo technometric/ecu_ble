@@ -1,6 +1,6 @@
 {
   "name": "ecupro-server",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "scripts": {
     "start": "node -r dotenv/config server.js",

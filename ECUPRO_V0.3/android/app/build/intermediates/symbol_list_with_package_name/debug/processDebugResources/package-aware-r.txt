@@ -28,6 +28,7 @@ id splash_status
 id splash_version
 id status
 id update_badge
+id usage_settings
 id value
 layout activity_main
 layout ecupro_splash
