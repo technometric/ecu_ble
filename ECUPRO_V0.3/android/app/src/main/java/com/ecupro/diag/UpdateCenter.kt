@@ -42,6 +42,7 @@ class UpdateCenter(private val a:Activity, private val fw:()->String,
     fun check(){request(true)}
     private fun dp(v:Int)=(v*a.resources.displayMetrics.density+.5f).toInt()
     private fun text(s:String,size:Float=15f,color:Int=0xff292442.toInt())=TextView(a).apply{text=s;textSize=size;setTextColor(color);setPadding(0,dp(5),0,dp(5))}
+    private fun publicNotes(value:String):String = if(Regex("""(?i)\b(?:bluetooth(?:\s+low\s+energy)?|ble|gatt|nimble|esp32(?:[-_ ]?[a-z0-9]+)?|k[- ]?line|cccd|mtu)\b""").containsMatchIn(value)) "Peningkatan sistem dan kompatibilitas." else value
     private fun panel()=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(22),dp(12),dp(22),dp(20))}
     private fun show(title:String,body:String){if(alive()&&canOffer())AlertDialog.Builder(a).setTitle(title).setMessage(body).setPositiveButton("OK",null).show()}
     private fun get(path:String,max:Int):ByteArray {
@@ -90,20 +91,20 @@ class UpdateCenter(private val a:Activity, private val fw:()->String,
     }
     private fun offer(m:JSONObject){
         val apk=m.optJSONObject("apk");val firmware=m.optJSONObject("firmware");val hasApk=hasApk(m);val hasFw=hasFw(m)
-        if(!hasApk&&!hasFw){show("Update Center",if(firmware!=null&&fw()!="--"&&UpdateAvailability.newer(firmware.optString("version"),fw())) "Firmware tersedia, tetapi base atau versi APK tidak kompatibel. Tidak ada fallback Full OTA." else "Tidak ada update yang kompatibel terdeteksi.");return}
+        if(!hasApk&&!hasFw){show("Update Center",if(firmware!=null&&fw()!="--"&&UpdateAvailability.newer(firmware.optString("version"),fw())) "Firmware tersedia, tetapi base atau versi APK tidak kompatibel. Hubungi dukungan ECUPRO." else "Tidak ada update yang kompatibel terdeteksi.");return}
         val p=panel();p.addView(text("ECUPRO Update Center",14f,0xff51469b.toInt()))
-        if(hasApk){p.addView(text("Application Update • v${apk!!.optString("version")}",17f));p.addView(text(apk.optString("changelog"),13f))}
-        if(hasFw){p.addView(text("Scanner Firmware • ${fw()} → v${firmware!!.optString("version")}",17f));p.addView(text("Delta: ${firmware.optLong("patchSize")/1024.0} KiB • ${firmware.optString("changelog")}",13f));if(cachedFw())p.addView(text("Versi dasar terakhir yang terbaca; hash aktual diverifikasi oleh scanner sebelum erase.",13f));p.addView(text(if(UpdateAvailability.newer(fw(),"0.9.4")) "Delta OTA langsung via BLE. Lepas ECU motor; gunakan scanner cadangan." else "Migrasi FW lama: lepas ECU dan arm OTA lewat USB satu kali terakhir.",13f))}
+        if(hasApk){p.addView(text("Application Update • v${apk!!.optString("version")}",17f));p.addView(text(publicNotes(apk.optString("changelog")),13f))}
+        if(hasFw){p.addView(text("Scanner Firmware • ${fw()} → v${firmware!!.optString("version")}",17f));p.addView(text("Ukuran update: ${"%.1f".format(firmware.optLong("patchSize")/1024.0)} KiB • ${publicNotes(firmware.optString("changelog"))}",13f));if(cachedFw())p.addView(text("Versi terakhir yang terbaca; scanner akan memverifikasi kesesuaian sebelum pembaruan.",13f));p.addView(text(if(UpdateAvailability.newer(fw(),"0.9.4")) "Pembaruan langsung melalui aplikasi. Lepas ECU motor; gunakan scanner cadangan." else "Firmware lama: lepas ECU dan lakukan persiapan melalui USB satu kali terakhir.",13f))}
         val builder=AlertDialog.Builder(a).setTitle("Update Available").setView(p).setNegativeButton("LATER",null)
         if(hasApk)builder.setPositiveButton("UPDATE APK"){_,_->downloadApk(apk!!)}
-        if(hasFw)builder.setNeutralButton("UPDATE FW"){_,_->AlertDialog.Builder(a).setTitle("Delta Firmware Update?").setMessage(if(UpdateAvailability.newer(fw(),"0.9.4")) "Pastikan scanner cadangan, ECU motor dilepas, daya stabil. Otorisasi tiket bertanda tangan via BLE. Tidak ada retry otomatis." else "Pastikan scanner cadangan, ECU motor dilepas, daya stabil, dan OTA sudah di-arm melalui USB. Tidak ada retry otomatis.").setNegativeButton("CANCEL",null).setPositiveButton("START"){_,_->downloadFirmware(firmware!!)}.show()}
+        if(hasFw)builder.setNeutralButton("UPDATE FW"){_,_->AlertDialog.Builder(a).setTitle("Update Firmware?").setMessage(if(UpdateAvailability.newer(fw(),"0.9.4")) "Pastikan scanner cadangan, ECU motor dilepas, daya stabil. Pembaruan akan diverifikasi secara otomatis. Tidak ada retry otomatis." else "Pastikan scanner cadangan, ECU motor dilepas, daya stabil, dan persiapan update melalui USB sudah dilakukan. Tidak ada retry otomatis.").setNegativeButton("CANCEL",null).setPositiveButton("START"){_,_->downloadFirmware(firmware!!)}.show()}
         val d=builder.create();offerDialog=d;d.setOnDismissListener{if(offerDialog===d)offerDialog=null};d.show()
     }
     private fun downloadFirmware(entry:JSONObject){
         if(checking||downloading||!canOffer())return;downloading=true
-        val p=panel();p.addView(text("Downloading signed delta…"));p.addView(ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal).apply{isIndeterminate=true});val d=AlertDialog.Builder(a).setTitle("Firmware Update").setView(p).setCancelable(false).show();loading=d
+        val p=panel();p.addView(text("Mengunduh dan memeriksa pembaruan…"));p.addView(ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal).apply{isIndeterminate=true});val d=AlertDialog.Builder(a).setTitle("Firmware Update").setView(p).setCancelable(false).show();loading=d
         Thread{try{val b=get(entry.getString("url"),0x140000);val hash=MessageDigest.getInstance("SHA-256").digest(b).joinToString(""){"%02x".format(it.toInt() and 255)};require(hash==entry.getString("sha256")&&b.size==entry.getInt("patchSize")){"Delta SHA256/size mismatch"};val pkg=DeltaPackage.parse(b,entry.getString("version"),entry.getString("baseSha256"),entry.getInt("baseSize"),entry.getString("targetSha256"),entry.getInt("targetSize"))
-            a.runOnUiThread{downloading=false;d.dismiss();if(loading===d)loading=null;if(alive()&&canOffer()){try{require(entry.getString("baseVersion")==fw().removePrefix("v")){"Base version berubah"};startFirmware(entry,pkg)}catch(e:Exception){show("FAILED",e.message?:"OTA tidak dapat dimulai")}}}
+            a.runOnUiThread{downloading=false;d.dismiss();if(loading===d)loading=null;if(alive()&&canOffer()){try{require(entry.getString("baseVersion")==fw().removePrefix("v")){"Versi firmware berubah atau scanner terputus"};startFirmware(entry,pkg)}catch(e:Exception){show("FAILED",e.message?:"OTA tidak dapat dimulai")}}}
         }catch(e:Exception){a.runOnUiThread{downloading=false;d.dismiss();if(loading===d)loading=null;show("FAILED",e.message?:"Download delta gagal")}}}.start()
     }
     private fun downloadApk(apk:JSONObject){

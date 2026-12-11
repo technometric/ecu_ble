@@ -4,7 +4,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 LEGACY={'R06-C3C','R07-C3C','R08-C3C'}
-R09={'0.9.0'}
+# Activation V2 protocol retained by the R10/R11 OTA releases.
+# Keep explicit compatibility checks for future protocol changes.
+R09={'0.9.0','0.9.3','0.9.4','0.9.5','0.9.6'}
 DEFAULT_LEGACY=Path.home()/'.config/ecupro/activation.key'
 DEFAULT_ECDSA=Path.home()/'.ecupro-r09-keys/activation.pem'
 

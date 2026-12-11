@@ -9,6 +9,7 @@ drawable ic_ecupro_brand
 drawable ic_update
 id app_version
 id check_update
+id diagnostic_content
 id dtc
 id ecm_id
 id footer
@@ -20,12 +21,15 @@ id parameters
 id print_receipt
 id profile
 id root
+id scanner_radar
+id scanner_searching
 id splash_logo
 id splash_progress
 id splash_status
 id splash_version
 id status
 id update_badge
+id usage_settings
 id value
 layout activity_main
 layout ecupro_splash
