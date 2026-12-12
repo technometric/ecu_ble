@@ -1,8 +1,0 @@
-com.ecupro.diag.app-printerlibrary-1.0.18-0 /home/rnd/.gradle/caches/8.9/transforms/438351d1a1d099481f5319eabe63b082/transformed/printerlibrary-1.0.18/res
-com.ecupro.diag.app-pngs-1 /home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/build/generated/res/pngs/release
-com.ecupro.diag.app-resValues-2 /home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/build/generated/res/resValues/release
-com.ecupro.diag.app-packageReleaseResources-3 /home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/build/intermediates/incremental/release/packageReleaseResources/merged.dir
-com.ecupro.diag.app-packageReleaseResources-4 /home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/build/intermediates/incremental/release/packageReleaseResources/stripped.dir
-com.ecupro.diag.app-release-5 /home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/build/intermediates/merged_res/release/mergeReleaseResources
-com.ecupro.diag.app-main-6 /home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/res
-com.ecupro.diag.app-release-7 /home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/release/res

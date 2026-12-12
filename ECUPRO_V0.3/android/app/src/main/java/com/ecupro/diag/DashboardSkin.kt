@@ -33,6 +33,7 @@ internal class DashboardSkin(private val a: Activity, private val top: LinearLay
     private lateinit var gauge: RpmDial
     private lateinit var rpm: TextView
     private lateinit var tp: TextView
+    private lateinit var mode: TextView
     private val flagKeys = setOf("bas", "ssw", "starter", "pump", "fan")
     // Display ranges, NOT diagnostic thresholds or percentages of sensor health.
     private val ranges = mapOf("battery_v" to (0.0 to 16.0), "ect_c" to (-40.0 to 150.0), "iat_c" to (-40.0 to 120.0),
@@ -128,21 +129,24 @@ internal class DashboardSkin(private val a: Activity, private val top: LinearLay
         if(::gauge.isInitialized) gauge.dispose()
         top.removeAllViews(); grid.removeAllViews(); cards.clear(); lower.clear()
         gauge = RpmDial(a); gauge.setDark(dark)
-        top.addView(gauge, LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1f).apply { marginEnd=dp(3) })
+        top.addView(gauge, LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1.08f).apply { marginEnd=dp(3) })
         val side = LinearLayout(a).apply { orientation=LinearLayout.VERTICAL }
-        top.addView(side,LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1f).apply { marginStart=dp(3) })
-        for((key,label) in listOf("mode" to "Mode", "battery_v" to "Battery Voltage", "ect_c" to "Engine Temperature")) {
+        top.addView(side,LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,.92f).apply { marginStart=dp(3) })
+        for((key,label) in listOf("battery_v" to "Battery Voltage", "ect_c" to "Engine Temperature")) {
             val card=MetricCard(key,label,true);cards[key]=card
             side.addView(card.root,LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,0,1f).apply { topMargin=dp(2);bottomMargin=dp(2) })
         }
         rpm = text(16f).apply { text="—" }; tp = text(16f).apply { text="—" }
+        mode = text(16f).apply { text="—" }
         observe(rpm) { gauge.setRpm(number(it)) }; observe(tp) { gauge.setThrottle(number(it)) }
+        observe(mode) { gauge.setMode(it) }
         fitTop()
     }
     @Suppress("UNUSED_PARAMETER")
     fun cell(key: String, label: String, major: Boolean): TextView {
         if(key=="rpm") return rpm
         if(key=="tps_deg") return tp
+        if(key=="mode") return mode
         cards[key]?.let { return it.value }
         val card=MetricCard(key,label,false); cards[key]=card;lower.add(card)
         grid.addView(card.root, rowParams(CellSlot(lower.lastIndex/2,lower.lastIndex%2,1),dp(48)))
@@ -152,8 +156,10 @@ internal class DashboardSkin(private val a: Activity, private val top: LinearLay
         if(panel.height<=0 || panel.width<=0)return
         // Reserve vertical space for parameter rows, actions and section title.
         val rows=(lower.size+1)/2
-        val reserve=max(dp(136),panel.height-dp(65)-rows*dp(49))
-        val target=min(reserve,min(dp(210), min(panel.width/2, max(dp(136),(panel.height*0.38f).toInt()))))
+        val reserve=max(dp(136),panel.height-dp(68)-rows*dp(46))
+        // The dial includes a separate badge below its circular face (200:224).
+        val ideal=min(dp(228),(panel.width*.54f*1.12f).roundToInt())
+        val target=min(reserve,max(dp(136),ideal))
         if(top.layoutParams.height!=target){top.layoutParams=top.layoutParams.apply{height=target}}
     }
     private fun rowParams(slot: CellSlot, h: Int): GridLayout.LayoutParams {
@@ -164,7 +170,7 @@ internal class DashboardSkin(private val a: Activity, private val top: LinearLay
     private fun fitRows() {
         if(lower.isEmpty())return
         val rows=(lower.size+1)/2
-        val height=if(scroll.height>0)(scroll.height/rows-dp(4)).coerceIn(dp(46),dp(76)) else dp(48)
+        val height=if(scroll.height>0)(scroll.height/rows-dp(4)).coerceIn(dp(42),dp(76)) else dp(48)
         // Prefer the last numeric sensor for the full-width slot. Never stretch switches.
         // All-switch odd grids retain one half-width slot rather than inventing a reading.
         val slots=parameterSlots(lower.map { it.key !in flagKeys && range(it.key)!=null })
@@ -198,10 +204,10 @@ internal class DashboardSkin(private val a: Activity, private val top: LinearLay
     }
     private fun iconColor(key: String) = when(key){"battery_v"->c(if(dark)"#42FF9B" else "#008545");"ect_c","ect_v","iat_c","iat_v"->c(if(dark)"#FF83A9" else "#C33C55");"afr_est"->c(if(dark)"#FF9C86" else "#B74B36");else->accent}
     private inner class MetricCard(val key: String, private val label: String, private val major: Boolean) {
-        val root=LinearLayout(a).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(5),dp(3),dp(5),dp(3));clipToPadding=false}
+        val root=LinearLayout(a).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(dp(5),dp(2),dp(5),dp(2));clipToPadding=false}
         private val icon=ImageView(a)
         private val column=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_VERTICAL}
-        private val title=text(if(major)10f else 10f).apply{text=short[key]?:label}
+        private val title=text(10f).apply{text=if(key=="bas") "Bank Angle" else short[key]?:label}
         val value=text(if(major)19f else 15f,true).apply{text="—"}
         private val bar=if(range(key)!=null) GlassMeter(a) else null
         private val indicator=if(key in flagKeys) SwitchIndicator(a) else null
@@ -400,12 +406,14 @@ private class RpmDial(context: android.content.Context): View(context){
     private val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG);private val oval=RectF();private var dark=true
     private var shown=0f;private var target:Double?=null;private var throttle:Double?=null;private var anim:ValueAnimator?=null
     private var face:Bitmap?=null;private val needle=Path()
+    private var modeText="—"
     private val fg get()=if(dark)0xFFF5F8FF.toInt() else 0xFF17244C.toInt()
     private val soft get()=if(dark)0xFFBDD9F6.toInt() else 0xFF53658D.toInt()
     private val cyan get()=if(dark)0xFF62DFFF.toInt() else 0xFF6546C7.toInt()
     init{setLayerType(LAYER_TYPE_SOFTWARE,null);importantForAccessibility=IMPORTANT_FOR_ACCESSIBILITY_YES;describe()}
     fun setDark(value:Boolean){if(dark!=value||face==null){dark=value;face=null;invalidate()}}
     fun setThrottle(v:Double?){throttle=v;describe();invalidate()}
+    fun setMode(v:String){modeText=v.trim().ifEmpty { "—" };describe();invalidate()}
     fun setRpm(v:Double?){
         if(target==v)return;target=v;anim?.cancel();describe()
         val end=(v?:0.0).coerceIn(0.0,12000.0).toFloat()
@@ -415,46 +423,76 @@ private class RpmDial(context: android.content.Context): View(context){
     fun dispose(){anim?.cancel();anim=null;shown=(target?:0.0).coerceIn(0.0,12000.0).toFloat()}
     override fun onDetachedFromWindow(){dispose();face=null;super.onDetachedFromWindow()}
     override fun onSizeChanged(w:Int,h:Int,ow:Int,oh:Int){super.onSizeChanged(w,h,ow,oh);face=null}
-    private fun describe(){contentDescription="RPM ${target?.let{String.format(Locale.US,"%.0f",it)}?:"unavailable"}, throttle ${throttle?.let{String.format(Locale.US,"%.1f degrees",it)}?:"unavailable"}"}
+    private fun describe(){contentDescription="RPM ${target?.let{String.format(Locale.US,"%.0f",it)}?:"unavailable"}, throttle ${throttle?.let{String.format(Locale.US,"%.1f degrees",it)}?:"unavailable"}, mode $modeText"}
     private fun point(r:Float,angle:Double)=Pair(100f+r*cos(angle).toFloat(),100f+r*sin(angle).toFloat())
     private fun text(c:Canvas,s:String,x:Float,y:Float,size:Float,color:Int,bold:Boolean=false){p.shader=null;p.style=Paint.Style.FILL;p.color=color;p.textAlign=Paint.Align.CENTER;p.textSize=size;p.typeface=if(bold)Typeface.create("sans-serif-condensed",Typeface.BOLD) else Typeface.DEFAULT;c.drawText(s,x,y,p)}
     private fun circle(c:Canvas,r:Float,shader:Shader){p.style=Paint.Style.FILL;p.color=Color.WHITE;p.alpha=255;p.shader=shader;c.drawCircle(100f,100f,r,p);p.shader=null}
     private fun ring(c:Canvas,r:Float,w:Float,shader:Shader){p.style=Paint.Style.STROKE;p.color=Color.WHITE;p.alpha=255;p.strokeWidth=w;p.shader=shader;c.drawCircle(100f,100f,r,p);p.shader=null}
     private fun buildFace(pixels:Int):Bitmap{
-        val b=Bitmap.createBitmap(pixels,pixels,Bitmap.Config.ARGB_8888);val c=Canvas(b);c.scale(pixels/200f,pixels/200f)
-        circle(c,99f,RadialGradient(100f,100f,99f,intArrayOf(Color.TRANSPARENT,if(dark)0x88335DFF.toInt() else 0x2291A4E6,Color.TRANSPARENT),floatArrayOf(0f,.91f,1f),Shader.TileMode.CLAMP))
-        circle(c,95f,LinearGradient(24f,7f,167f,194f,if(dark)intArrayOf(0xFFE4F5FF.toInt(),0xFF5488D6.toInt(),0xFF162B54.toInt(),0xFF6580C2.toInt(),0xFF111C3C.toInt()) else intArrayOf(Color.WHITE,0xFFB9C6E8.toInt(),0xFF8493C0.toInt(),Color.WHITE,0xFFCCD7EF.toInt()),null,Shader.TileMode.CLAMP))
-        circle(c,90f,RadialGradient(100f,96f,96f,if(dark)intArrayOf(0xFF020711.toInt(),0xFF0A1A33.toInt(),0xFF030917.toInt()) else intArrayOf(Color.WHITE,0xFFF8FAFF.toInt(),0xFFE2E8F7.toInt()),null,Shader.TileMode.CLAMP))
-        ring(c,93f,1.6f,LinearGradient(20f,20f,180f,180f,intArrayOf(0xFFE2F4FF.toInt(),0xFF4C73B0.toInt(),0xFF96DFFF.toInt(),0xFF31436B.toInt()),null,Shader.TileMode.CLAMP))
-        val rimColors=if(dark)intArrayOf(0xFF19365D.toInt(),0xFF258CFF.toInt(),0xFF80F2FF.toInt(),0xFF1962FF.toInt(),0xFFBA65FF.toInt(),0xFFFF2759.toInt(),0xFF19365D.toInt()) else intArrayOf(0xFFB9C7E6.toInt(),0xFFA9BCF6.toInt(),0xFF81B9F6.toInt(),0xFF9AA2ED.toInt(),0xFFB6A1E9.toInt(),0xFFE87591.toInt(),0xFFB9C7E6.toInt())
-        val sweep=SweepGradient(100f,100f,rimColors,floatArrayOf(0f,.16f,.37f,.58f,.80f,.91f,1f));val matrix=Matrix();matrix.setRotate(90f,100f,100f);sweep.setLocalMatrix(matrix)
-        ring(c,88f,if(dark)5.2f else 4f,sweep)
-        // Backlit scale follows needle angle; red segment is styling, not engine-specific limit.
-        oval.set(15f,15f,185f,185f);p.style=Paint.Style.STROKE;p.strokeWidth=2.8f;p.strokeCap=Paint.Cap.BUTT
-        p.color=Color.WHITE;p.alpha=255;p.shader=LinearGradient(18f,100f,182f,100f,intArrayOf(0xFF28D6FF.toInt(),0xFF3568FB.toInt(),0xFFB56BFF.toInt()),null,Shader.TileMode.CLAMP);c.drawArc(oval,135f,225f,false,p);p.shader=null;p.color=0xFFF04765.toInt();c.drawArc(oval,360f,45f,false,p)
-        for(i in 0..60){val angle=Math.toRadians(135.0+270.0*i/60);val major=i%5==0;val (x,y)=point(83f,angle);val (xx,yy)=point(if(major)73f else 78f,angle)
-            p.style=Paint.Style.STROKE;p.color=if(i>=50)0xFFF15D79.toInt() else if(major)fg else soft;p.strokeWidth=if(major)2f else .85f;c.drawLine(x,y,xx,yy,p)
-            if(major){val (tx,ty)=point(63f,angle);text(c,(i/5).toString(),tx,ty+4f,13f,fg,true)}}
-        circle(c,50f,RadialGradient(100f,100f,50f,if(dark)intArrayOf(0xFF030813.toInt(),0xFF08172D.toInt(),0xFF0C2141.toInt()) else intArrayOf(Color.WHITE,0xFFF4F7FF.toInt(),0xFFE5EBF8.toInt()),null,Shader.TileMode.CLAMP))
-        text(c,"RPM",100f,67f,14f,fg,true);text(c,"×1000 r/min",100f,78f,8.5f,soft)
-        oval.set(62f,151f,138f,171f);p.style=Paint.Style.FILL;p.color=Color.WHITE;p.alpha=255;p.shader=LinearGradient(0f,149f,0f,170f,if(dark)intArrayOf(0xFF102F56.toInt(),0xFF020B1C.toInt()) else intArrayOf(0xFFE2E9FA.toInt(),0xFFCCD8F2.toInt()),null,Shader.TileMode.CLAMP);c.drawRoundRect(oval,10f,10f,p);p.shader=null;p.style=Paint.Style.STROKE;p.strokeWidth=1f;p.color=if(dark)0xFF50A6E9.toInt() else 0xFFB7C7E8.toInt();c.drawRoundRect(oval,10f,10f,p);p.style=Paint.Style.FILL
+        val b=Bitmap.createBitmap(pixels,pixels,Bitmap.Config.ARGB_8888)
+        val c=Canvas(b);c.scale(pixels/200f,pixels/200f)
+        // Metal bezel: broad chrome rim, dark inner bevel and concentrated colored edge.
+        if(dark) circle(c,99.5f,RadialGradient(100f,100f,100f,intArrayOf(Color.TRANSPARENT,0x003166FF,0x8042A6FF.toInt(),Color.TRANSPARENT),floatArrayOf(0f,.84f,.95f,1f),Shader.TileMode.CLAMP))
+        val metal=if(dark) intArrayOf(0xFF15345D.toInt(),0xFF8DCBFF.toInt(),0xFFE8F8FF.toInt(),0xFF527EC4.toInt(),0xFF202C50.toInt(),0xFFB7C9F2.toInt(),0xFF263654.toInt()) else intArrayOf(0xFF899BBC.toInt(),Color.WHITE,0xFFC9D9F4.toInt(),0xFF7587AE.toInt(),Color.WHITE,0xFFACBCE0.toInt(),0xFF899BBC.toInt())
+        circle(c,96f,LinearGradient(29f,10f,171f,190f,metal,floatArrayOf(0f,.15f,.24f,.43f,.65f,.82f,1f),Shader.TileMode.CLAMP))
+        ring(c,95f,1f,LinearGradient(20f,20f,180f,180f,Color.WHITE,0xFF35547F.toInt(),Shader.TileMode.CLAMP))
+        circle(c,90f,RadialGradient(100f,100f,90f,if(dark) intArrayOf(0xFF020610.toInt(),0xFF071226.toInt(),0xFF132C50.toInt(),0xFF020711.toInt()) else intArrayOf(Color.WHITE,0xFFF9FBFF.toInt(),0xFFE2E9F9.toInt(),0xFFBCC9E5.toInt()),floatArrayOf(0f,.63f,.92f,1f),Shader.TileMode.CLAMP))
+        // Scale from 0 at 135 degrees to 12 at 405 degrees. The red region is visual only.
+        val colors=if(dark) intArrayOf(0xFF1277FF.toInt(),0xFF31E6FF.toInt(),0xFF4275FF.toInt(),0xFFAA4AFF.toInt(),0xFFFF234D.toInt(),0xFFFF3456.toInt(),0xFF20234D.toInt(),0xFF1277FF.toInt()) else intArrayOf(0xFF638FE4.toInt(),0xFF75BDF3.toInt(),0xFF8A91E5.toInt(),0xFFAA73D8.toInt(),0xFFE54C74.toInt(),0xFFE54C74.toInt(),0xFFBCCBE9.toInt(),0xFF638FE4.toInt())
+        val sweep=SweepGradient(100f,100f,colors,floatArrayOf(0f,.18f,.38f,.57f,.65f,.75f,.87f,1f))
+        val matrix=Matrix();matrix.setRotate(135f,100f,100f);sweep.setLocalMatrix(matrix)
+        ring(c,88f,4.2f,sweep)
+        ring(c,90.7f,1.2f,LinearGradient(30f,12f,170f,188f,0xFFD5F3FF.toInt(),0xFF464B8E.toInt(),Shader.TileMode.CLAMP))
+        oval.set(15f,15f,185f,185f);p.style=Paint.Style.STROKE;p.strokeCap=Paint.Cap.BUTT
+        if(dark){p.color=0x8827A8FF.toInt();p.strokeWidth=5f;p.setShadowLayer(3.5f,0f,0f,p.color);c.drawArc(oval,135f,205f,false,p);p.clearShadowLayer()}
+        p.color=Color.WHITE;p.alpha=255;p.strokeWidth=2.5f;p.shader=sweep;c.drawArc(oval,135f,270f,false,p);p.shader=null
+        // Main ticks are brighter than the colored scale and remain readable in both themes.
+        for(i in 0..60){
+            val angle=Math.toRadians(135.0+270.0*i/60);val major=i%5==0
+            val (x,y)=point(84f,angle);val (xx,yy)=point(if(major)73f else 79f,angle)
+            p.style=Paint.Style.STROKE;p.color=if(major)fg else if(dark)0xFF8BB9E5.toInt() else soft;p.strokeWidth=if(major)1.85f else .8f;c.drawLine(x,y,xx,yy,p)
+            if(major){val (tx,ty)=point(63.5f,angle);text(c,(i/5).toString(),tx,ty+4.3f,13.5f,fg,true)}
+        }
+        circle(c,48f,RadialGradient(100f,100f,48f,if(dark) intArrayOf(0xFF020610.toInt(),0xFF061127.toInt(),0xFF0A1D39.toInt()) else intArrayOf(Color.WHITE,0xFFF8FAFF.toInt(),0xFFE7EDF9.toInt()),null,Shader.TileMode.CLAMP))
+        text(c,"RPM",100f,65f,15f,fg,true)
+        oval.set(55f,155f,145f,177f);p.style=Paint.Style.FILL;p.color=Color.WHITE;p.alpha=255
+        p.shader=LinearGradient(0f,155f,0f,177f,if(dark)intArrayOf(0xFF153C6C.toInt(),0xFF030B1B.toInt()) else intArrayOf(0xFFF8FAFF.toInt(),0xFFD9E4F8.toInt()),null,Shader.TileMode.CLAMP);c.drawRoundRect(oval,11f,11f,p)
+        p.shader=null;p.style=Paint.Style.STROKE;p.strokeWidth=1.1f;p.color=if(dark)0xFF35A9FF.toInt() else 0xFF9EB5E3.toInt();c.drawRoundRect(oval,11f,11f,p);p.style=Paint.Style.FILL
         return b
     }
+    private fun drawModeBadge(c:Canvas){
+        // Chamfered instrument-cluster badge below the dial. It has no touch action.
+        val shape=Path().apply{moveTo(39f,193f);lineTo(161f,193f);lineTo(173f,206f);lineTo(161f,220f);lineTo(39f,220f);lineTo(27f,206f);close()}
+        p.color=Color.WHITE;p.alpha=255;p.style=Paint.Style.FILL
+        p.shader=LinearGradient(0f,193f,0f,220f,if(dark)intArrayOf(0xFF284B7D.toInt(),0xFF07142A.toInt(),0xFF020812.toInt(),0xFF12345C.toInt()) else intArrayOf(Color.WHITE,0xFFE8EFFB.toInt(),0xFFD8E3F7.toInt()),null,Shader.TileMode.CLAMP);c.drawPath(shape,p);p.shader=null
+        p.style=Paint.Style.STROKE;p.strokeWidth=1.6f
+        p.shader=LinearGradient(30f,193f,170f,220f,if(dark)intArrayOf(0xFF557EB7.toInt(),0xFFE0F5FF.toInt(),0xFF476CA8.toInt(),0xFF38C9FF.toInt(),0xFFAD94FF.toInt()) else intArrayOf(0xFF839BCB.toInt(),Color.WHITE,0xFFB2C3E8.toInt()),null,Shader.TileMode.CLAMP);c.drawPath(shape,p);p.shader=null
+        p.color=if(dark)0x887CB4EB.toInt() else 0x99FFFFFF.toInt();p.strokeWidth=.7f;c.drawLine(41f,195.5f,159f,195.5f,p)
+        p.color=if(dark)0xFF7296BF.toInt() else 0xFF9DAFD2.toInt();p.strokeWidth=.8f;c.drawLine(100f,198f,100f,215f,p)
+        text(c,"Mode",67f,211f,12.5f,fg,true)
+        val shownMode=modeText.take(12)
+        p.typeface=Typeface.create("sans-serif-condensed",Typeface.BOLD);p.textSize=18f
+        val modeSize=if(p.measureText(shownMode)>52f) max(7f,18f*52f/p.measureText(shownMode)) else 18f
+        text(c,shownMode,133f,213f,modeSize,cyan,true)
+    }
     override fun onDraw(c:Canvas){
-        super.onDraw(c);val side=min(width,height).toFloat();if(side<=0f)return
+        super.onDraw(c);val side=min(width.toFloat(),height*200f/224f);if(side<=0f)return
         val pixels=side.toInt().coerceIn(1,1024);val bitmap=face?.takeIf{it.width==pixels}?:buildFace(pixels).also{face=it}
-        c.save();c.translate((width-side)/2,(height-side)/2);c.scale(side/200f,side/200f)
-        p.shader=null;p.style=Paint.Style.FILL;p.color=Color.WHITE;c.drawBitmap(bitmap,null,RectF(0f,0f,200f,200f),p)
-        if(target!=null){val angle=Math.toRadians(135.0+270.0*shown/12000.0);val (x,y)=point(77f,angle)
-            val nx=(-sin(angle)*2.8).toFloat();val ny=(cos(angle)*2.8).toFloat();val back=point(-10f,angle)
+        c.save();c.translate((width-side)/2,(height-side*224f/200f)/2);c.scale(side/200f,side/200f)
+        p.shader=null;p.style=Paint.Style.FILL;p.color=Color.WHITE;p.alpha=255;c.drawBitmap(bitmap,null,RectF(0f,0f,200f,200f),p)
+        if(target!=null){
+            val angle=Math.toRadians(135.0+270.0*shown/12000.0);val (x,y)=point(78f,angle)
+            val nx=(-sin(angle)*3.1).toFloat();val ny=(cos(angle)*3.1).toFloat();val back=point(-8f,angle)
             needle.reset();needle.moveTo(x,y);needle.lineTo(100f+nx,100f+ny);needle.lineTo(back.first,back.second);needle.lineTo(100f-nx,100f-ny);needle.close()
-            p.style=Paint.Style.FILL;p.color=0xFFFF284F.toInt();p.alpha=255;if(dark)p.setShadowLayer(5f,0f,0f,p.color);p.shader=LinearGradient(100f-nx,100f-ny,100f+nx,100f+ny,intArrayOf(0xFFFFE1E7.toInt(),0xFFFF536E.toInt(),0xFFB51035.toInt()),null,Shader.TileMode.CLAMP);c.drawPath(needle,p);p.clearShadowLayer();p.shader=null
+            p.style=Paint.Style.FILL;p.color=0xFFFF3155.toInt();p.alpha=255;if(dark)p.setShadowLayer(5f,0f,0f,0xFFFF244D.toInt())
+            p.shader=LinearGradient(100f-nx,100f-ny,100f+nx,100f+ny,intArrayOf(0xFFFFF0F3.toInt(),0xFFFF4562.toInt(),0xFFB5092B.toInt()),null,Shader.TileMode.CLAMP);c.drawPath(needle,p);p.clearShadowLayer();p.shader=null
         }
-        circle(c,8.3f,LinearGradient(94f,94f,106f,106f,0xFFE0EFFF.toInt(),0xFF315C9C.toInt(),Shader.TileMode.CLAMP))
-        circle(c,6.5f,RadialGradient(97f,96f,10f,intArrayOf(0xFF728EAF.toInt(),0xFF223E64.toInt(),0xFF061222.toInt()),null,Shader.TileMode.CLAMP))
-        text(c,target?.let{String.format(Locale.US,"%.1f",it/1000.0)}?:"—",100f,137f,31f,fg,true)
-        text(c,"TP "+(throttle?.let{String.format(Locale.US,"%.1f°",it)}?:"—"),100f,165f,11.5f,cyan,true)
-        c.restore()
+        circle(c,10f,LinearGradient(91f,90f,109f,110f,intArrayOf(0xFFE4F3FF.toInt(),0xFF4E70AA.toInt(),0xFF152743.toInt(),0xFF9BB5DE.toInt()),null,Shader.TileMode.CLAMP))
+        circle(c,8.1f,RadialGradient(96f,94f,13f,intArrayOf(0xFF8FAACD.toInt(),0xFF263B61.toInt(),0xFF030B18.toInt()),null,Shader.TileMode.CLAMP))
+        text(c,target?.let{String.format(Locale.US,"%.1f",it/1000.0)}?:"—",100f,135f,32f,fg,true)
+        text(c,"×1000 r/min",100f,146f,8.6f,soft)
+        text(c,"TP "+(throttle?.let{String.format(Locale.US,"%.1f°",it)}?:"—"),100f,170f,12.5f,cyan,true)
+        drawModeBadge(c);c.restore()
     }
 }
 
