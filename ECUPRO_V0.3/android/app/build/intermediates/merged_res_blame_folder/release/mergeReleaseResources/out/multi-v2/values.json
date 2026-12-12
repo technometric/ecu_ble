@@ -1,0 +1,36 @@
+{
+    "logs": [
+        {
+            "outputFile": "com.ecupro.diag.app-mergeReleaseResources-3:/values/values.xml",
+            "map": [
+                {
+                    "source": "/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/src/main/res/values/styles.xml",
+                    "from": {
+                        "startLines": "0",
+                        "startColumns": "11",
+                        "startOffsets": "11",
+                        "endColumns": "402",
+                        "endOffsets": "402"
+                    },
+                    "to": {
+                        "startLines": "3",
+                        "startColumns": "4",
+                        "startOffsets": "100",
+                        "endColumns": "395",
+                        "endOffsets": "491"
+                    }
+                },
+                {
+                    "source": "/home/rnd/.gradle/caches/8.9/transforms/438351d1a1d099481f5319eabe63b082/transformed/printerlibrary-1.0.18/res/values/values.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endColumns": "44",
+                        "endOffsets": "95"
+                    }
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,46 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="8dp" android:background="#F0F1F9">
+    <LinearLayout android:id="@+id/header" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="7dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+            <ImageView android:layout_width="27dp" android:layout_height="27dp" android:layout_marginEnd="5dp" android:src="@drawable/ic_ecupro_brand" android:contentDescription="ECUPRO"/>
+            <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:maxLines="1" android:text="ECUPRO • Diagnostic" android:textColor="#FFFFFF" android:textStyle="bold" android:textSize="15sp"/>
+            <TextView android:id="@+id/app_version" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:gravity="end" android:maxLines="1" android:textColor="#5FE7FF" android:textStyle="bold" android:textSize="10sp"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="3dp">
+            <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginEnd="5dp">
+                <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Searching for scanner…" android:textColor="#C4D9F6" android:textSize="11sp"/>
+                <TextView android:id="@+id/profile" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="ECU not identified" android:textColor="#52FF7A" android:textStyle="bold" android:textSize="13sp" android:visibility="gone"/>
+                <TextView android:id="@+id/ecm_id" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="ECM ID: —" android:textColor="#C59CFF" android:textStyle="bold" android:textSize="12sp" android:visibility="invisible"/>
+            </LinearLayout>
+            <ImageButton android:id="@+id/usage_settings" android:layout_width="48dp" android:layout_height="48dp" android:layout_marginEnd="4dp" android:src="@android:drawable/ic_menu_preferences" android:contentDescription="Settings" android:background="@drawable/bg_update" android:padding="10dp"/>
+            <FrameLayout android:layout_width="48dp" android:layout_height="48dp" android:clipChildren="false" android:clipToPadding="false">
+                <ImageButton android:id="@+id/check_update" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_gravity="center" android:src="@drawable/ic_ecupro_bell" android:contentDescription="Check updates" android:background="@drawable/bg_update" android:padding="10dp"/>
+                <TextView android:id="@+id/update_badge" android:layout_width="20dp" android:layout_height="20dp" android:layout_gravity="top|end" android:background="@drawable/bg_ecupro_badge" android:textColor="#FFFFFF" android:textSize="11sp" android:textStyle="bold" android:gravity="center" android:includeFontPadding="false" android:visibility="gone" android:importantForAccessibility="no"/>
+            </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <ScrollView android:id="@+id/scanner_searching" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true" android:visibility="visible">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:orientation="vertical" android:padding="16dp">
+                <com.ecupro.diag.ScannerRadarView android:id="@+id/scanner_radar" android:layout_width="160dp" android:layout_height="160dp" android:importantForAccessibility="no"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:gravity="center" android:id="@+id/search_title" android:text="Searching for ECUPRO…" android:textColor="#20254E" android:textSize="19sp" android:textStyle="bold"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="center" android:id="@+id/search_hint" android:text="Make sure your ECUPRO scanner is powered on and nearby." android:textColor="#555675" android:textSize="13sp"/>
+            </LinearLayout>
+        </ScrollView>
+        <LinearLayout android:id="@+id/diagnostic_content" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:visibility="gone">
+            <LinearLayout android:id="@+id/highlights" android:layout_width="match_parent" android:layout_height="164dp" android:orientation="horizontal" android:layout_marginTop="4dp"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                <Button android:id="@+id/live" android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp" android:background="@drawable/bg_primary" android:textColor="#FFFFFF" android:layout_margin="2dp" android:text="Start Live" android:enabled="false"/>
+                <Button android:id="@+id/dtc" android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp" android:background="@drawable/bg_secondary" android:textColor="#51469B" android:layout_margin="2dp" android:text="DTC" android:enabled="false"/>
+                <Button android:id="@+id/print_receipt" android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp" android:background="@drawable/bg_secondary" android:textColor="#51469B" android:layout_margin="2dp" android:text="Print" android:enabled="false"/>
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="4dp" android:paddingEnd="4dp">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/parameter_heading" android:text="LIVE PARAMETERS" android:textColor="#51469B" android:textSize="11sp" android:textStyle="bold" android:paddingTop="4dp" android:paddingBottom="4dp"/>
+                <View android:id="@+id/parameter_rule" android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" android:layout_marginStart="8dp" android:importantForAccessibility="no"/>
+            </LinearLayout>
+            <ScrollView android:id="@+id/parameter_scroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="false">
+                <GridLayout android:id="@+id/parameters" android:layout_width="match_parent" android:layout_height="wrap_content" android:columnCount="2"/>
+            </ScrollView>
+        </LinearLayout>
+    </FrameLayout>
+    <TextView android:id="@+id/footer" android:visibility="gone" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Read only" android:textSize="11sp" android:textColor="#555675"/>
+</LinearLayout>

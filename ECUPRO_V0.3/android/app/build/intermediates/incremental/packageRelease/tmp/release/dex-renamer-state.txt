@@ -1,0 +1,4 @@
+#Sat Dec 12 05:24:16 WIB 2026
+base.0=/home/rnd/Documents/PlatformIO/Projects/ecu_ble/ECUPRO_V0.3/android/app/build/intermediates/dex/release/mergeDexRelease/classes.dex
+path.0=classes.dex
+renamed.0=classes.dex
